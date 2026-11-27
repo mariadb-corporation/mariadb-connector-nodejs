@@ -10,6 +10,9 @@ const Conf = require('../conf');
 const tls = require('tls');
 const { isMaxscale, isMaxscaleMinVersion, getHostSuffix } = require('../base');
 const crypto = require('crypto');
+const net = require('net');
+const path = require('path');
+const { Duplex } = require('stream');
 const errors = require('../../lib/misc/errors');
 
 describe('ssl', function () {
@@ -184,8 +187,12 @@ describe('ssl', function () {
     try {
       await base.createConnection({ ssl: true, port: sslPort });
       throw new Error('must have thrown error');
-    } catch (e) {
-      assert.equal(e.errno, errors.ER_SELF_SIGNED);
+    } catch (err) {
+      if (err.code === 'ER_SELF_SIGNED') {
+        assert.equal(err.errno, errors.ER_SELF_SIGNED);
+      } else {
+        assert.equal(err.code, 'SELF_SIGNED_CERT_IN_CHAIN');
+      }
     }
   });
 
@@ -201,8 +208,12 @@ describe('ssl', function () {
     try {
       await base.createConnection({ ssl: true, port: sslPort });
       throw new Error('must have thrown error');
-    } catch (e) {
-      assert.equal(e.errno, errors.ER_SELF_SIGNED);
+    } catch (err) {
+      if (err.code === 'ER_SELF_SIGNED') {
+        assert.equal(err.errno, errors.ER_SELF_SIGNED);
+      } else {
+        assert.equal(err.code, 'SELF_SIGNED_CERT_IN_CHAIN');
+      }
     }
   });
 
@@ -509,7 +520,7 @@ describe('ssl', function () {
     if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 7, 10)) this.skip();
     if (Conf.baseConfig.host !== 'localhost') this.skip();
 
-    const conn = await base.createConnection({
+    let conn = await base.createConnection({
       ssl: {
         ca: ca,
         checkServerIdentity: (servername, cert) => {}
@@ -518,6 +529,96 @@ describe('ssl', function () {
     });
     await validConnection(conn);
     conn.end();
+
+    // a custom identity validation refusing the server must be honoured, whether it returns or throws
+    const refusals = [
+      () => new Error('test identity'),
+      () => {
+        throw new Error('test identity');
+      }
+    ];
+    for (const checkServerIdentity of refusals) {
+      try {
+        conn = await base.createConnection({ ssl: { ca: ca, checkServerIdentity }, port: sslPort });
+        conn.end();
+        throw new Error('Must have thrown an exception !');
+      } catch (err) {
+        assert(err.message.includes('test identity'), err.message);
+      }
+    }
+  });
+
+  // Identity of the server certificate used to be checked only once authenticated: a server holding
+  // a certificate the client trusts, but issued for another host name, could ask for the password in
+  // clear and receive it. Identity is now validated by the TLS handshake.
+  it('server identity is validated before authentication', async function () {
+    if (!sslEnable) this.skip();
+    if (isMaxscale()) this.skip();
+
+    const password = 'ytoKS@led5';
+    const impostor = await impostorServer(Conf.baseConfig.host, sslPort);
+    // the impostor certificate is trusted, but is not the one of the expected server
+    const ssl = { ca: [impostor.cert], servername: 'another-server.example.com' };
+    try {
+      try {
+        const conn = await base.createConnection({ user: 'sslTestUser', password, ssl, port: impostor.port });
+        conn.end();
+        throw new Error('Must have thrown an exception !');
+      } catch (err) {
+        assert.equal(err.code, 'ERR_TLS_CERT_ALTNAME_INVALID', err.message);
+      }
+      assert.equal(impostor.state.connections, 1);
+      assert.equal(impostor.received().length, 0, 'nothing must be sent to a server whose identity is not validated');
+
+      // control: the impostor does obtain the password from a connection skipping validation
+      await base
+        .createConnection({
+          user: 'sslTestUser',
+          password,
+          ssl: Object.assign({}, ssl, { rejectUnauthorized: false }),
+          port: impostor.port
+        })
+        .then((conn) => conn.end())
+        .catch(() => {});
+      assert.isTrue(impostor.received().includes(password));
+    } finally {
+      impostor.close();
+    }
+  });
+
+  // The certificate identity is validated against the configured host, also when it is an IP address:
+  // without it, node.js would validate 'localhost' instead, rejecting a certificate issued for that IP.
+  it('server identity is validated against the configured host when it is an IP address', async function () {
+    if (!sslEnable) this.skip();
+    if (!ca) this.skip();
+    if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 7, 10)) this.skip();
+
+    // IP address the configured host is reached with
+    const ip = await new Promise((resolve, reject) => {
+      const socket = net.connect({ host: Conf.baseConfig.host, port: sslPort }, () => {
+        const address = socket.remoteAddress;
+        socket.destroy();
+        resolve(address);
+      });
+      socket.on('error', reject);
+    });
+
+    const validatedNames = [];
+    const conn = await base.createConnection({
+      host: ip,
+      ssl: {
+        ca: ca,
+        checkServerIdentity: (servername) => {
+          validatedNames.push(servername);
+        }
+      },
+      port: sslPort
+    });
+    await validConnection(conn);
+    await conn.end();
+
+    assert.isAbove(validatedNames.length, 0);
+    assert.deepEqual([...new Set(validatedNames)], [ip]);
   });
 
   it('CA name verification error', async function () {
@@ -558,6 +659,22 @@ describe('ssl', function () {
     checkProtocol(conn, expectedProtocol);
     await validConnection(conn);
     await conn.end();
+
+    // identity is validated against option servername when set, whatever the host used to connect
+    const conn2 = await base.createConnection({ ssl: { ca: ca, servername: 'mariadb.example.com' }, port: sslPort });
+    await validConnection(conn2);
+    await conn2.end();
+    try {
+      const conn3 = await base.createConnection({
+        host: 'mariadb.example.com',
+        ssl: { ca: ca, servername: 'another-server.example.com' },
+        port: sslPort
+      });
+      conn3.end();
+      throw new Error('Must have thrown an exception !');
+    } catch (err) {
+      assert.equal(err.code, 'ERR_TLS_CERT_ALTNAME_INVALID', err.message);
+    }
   });
 
   it('Mutual authentication without providing client certificate', async function () {
@@ -709,4 +826,78 @@ function checkProtocol(conn, protocol) {
 async function validConnection(conn) {
   let rows = await conn.query("SELECT 'a' t");
   assert.deepEqual(rows, [{ t: 'a' }]);
+}
+
+/**
+ * TCP proxy impersonating the server. The server greeting is relayed, then, once the client asks for
+ * TLS, the proxy answers itself with its own certificate, asks the client to authenticate with
+ * mysql_clear_password and records everything the client sends over that TLS session.
+ *
+ * @param host server host
+ * @param port server port
+ * @returns {Promise<{port: number, cert: string, state: object, received: function, close: function}>}
+ */
+function impostorServer(host, port) {
+  // SSLRequest packet: 4 bytes header + 32 bytes payload, the last packet sent in clear
+  const SSL_REQUEST_LENGTH = 36;
+  const certDir = path.join(__dirname, '..', 'certificats');
+  const cert = fs.readFileSync(path.join(certDir, 'server.crt'), 'utf8');
+  const secureContext = tls.createSecureContext({ key: fs.readFileSync(path.join(certDir, 'server.key')), cert });
+  const state = { connections: 0, chunks: [] };
+  const sockets = [];
+
+  const server = net.createServer((client) => {
+    state.connections++;
+    const upstream = net.createConnection({ host, port });
+    sockets.push(client, upstream);
+    client.on('error', () => {});
+    upstream.on('error', () => {});
+    client.on('close', () => upstream.destroy());
+    upstream.pipe(client);
+
+    let clear = Buffer.alloc(0);
+    let tlsInput = null;
+    client.on('data', (chunk) => {
+      if (tlsInput) return tlsInput.push(chunk);
+      clear = Buffer.concat([clear, chunk]);
+      if (clear.length < SSL_REQUEST_LENGTH) return;
+
+      // client asked for TLS: the real server is left aside, the proxy answers in its place
+      upstream.unpipe(client);
+      upstream.destroy();
+      tlsInput = new Duplex({
+        read() {},
+        write(data, encoding, callback) {
+          client.write(data, callback);
+        }
+      });
+      tlsInput.push(clear.subarray(SSL_REQUEST_LENGTH));
+      const secure = new tls.TLSSocket(tlsInput, { isServer: true, secureContext });
+      secure.on('error', () => {});
+      let packets = 0;
+      secure.on('data', (data) => {
+        state.chunks.push(data);
+        if (++packets > 1) return client.destroy();
+        // handshake response received: AuthSwitchRequest asking for the password in clear
+        const payload = Buffer.concat([Buffer.from([0xfe]), Buffer.from('mysql_clear_password\0')]);
+        secure.write(Buffer.concat([Buffer.from([payload.length, 0, 0, data[3] + 1]), payload]));
+      });
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(0, () => {
+      resolve({
+        port: server.address().port,
+        cert,
+        state,
+        received: () => Buffer.concat(state.chunks),
+        close: () => {
+          server.close();
+          sockets.forEach((socket) => socket.destroy());
+        }
+      });
+    });
+  });
 }
