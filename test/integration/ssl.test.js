@@ -571,6 +571,42 @@ describe.concurrent('ssl', function () {
     }
   });
 
+  // The certificate identity is validated against the configured host, also when it is an IP address:
+  // node.js does not record the IP a socket was connected with, and validated 'localhost' instead,
+  // rejecting a certificate issued for that IP.
+  test('server identity is validated against the configured host when it is an IP address', async ({ skip }) => {
+    if (!sslEnable) return skip();
+    if (!ca) return skip();
+    if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 7, 10)) return skip();
+
+    // IP address the configured host is reached with
+    const ip = await new Promise((resolve, reject) => {
+      const socket = net.connect({ host: Conf.baseConfig.host, port: sslPort }, () => {
+        const address = socket.remoteAddress;
+        socket.destroy();
+        resolve(address);
+      });
+      socket.on('error', reject);
+    });
+
+    const validatedNames = [];
+    const conn = await createConnection({
+      host: ip,
+      ssl: {
+        ca: ca,
+        checkServerIdentity: (servername) => {
+          validatedNames.push(servername);
+        }
+      },
+      port: sslPort
+    });
+    await validConnection(conn);
+    await conn.end();
+
+    assert.isAbove(validatedNames.length, 0);
+    assert.deepEqual([...new Set(validatedNames)], [ip]);
+  });
+
   // destroy() opens a side connection to issue a KILL. That connection authenticates with the real
   // credentials, so it keeps the caller's TLS options (CONJS-389, CONJS-392): the certificate
   // identity is validated against the configured host name, whether the connection targets the
