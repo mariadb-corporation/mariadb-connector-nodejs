@@ -271,6 +271,7 @@ async function testMisc(): Promise<void> {
     permitConnectionWhenExpired: true,
     restrictedAuth: ['mysql_native_password', 'client_ed25519'],
     permitRedirect: false,
+    useIpForKillQuery: true,
     charsetNumber: 224,
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000,

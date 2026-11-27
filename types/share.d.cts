@@ -906,6 +906,15 @@ export interface ConnectionConfig extends UserConnectionConfig, Omit<QueryConfig
   permitRedirect?: boolean;
 
   /**
+   * connection.destroy() opens a short-lived connection to KILL the running query. When true, that
+   * connection targets the IP the main connection is connected to in place of the configured host,
+   * so that a host name resolving to several servers still reaches the right one. TLS options are
+   * unchanged: the certificate identity is still validated against the configured host name.
+   * (Default: false)
+   */
+  useIpForKillQuery?: boolean;
+
+  /**
    * mysql compatibility: collation identifier, used when neither charset nor collation is set.
    */
   charsetNumber?: number;

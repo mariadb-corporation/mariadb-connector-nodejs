@@ -34,6 +34,7 @@ describe.concurrent('test options', () => {
       maxAllowedPacket: DEFAULT_MAX_ALLOWED_PACKET,
       maxAllowedColumns: 65535,
       permitConnectionWhenExpired: false,
+      useIpForKillQuery: false,
       pipelining: true,
       timezone: '+00:00',
       bitOneIsBoolean: true,

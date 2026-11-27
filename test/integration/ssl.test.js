@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import tls from 'node:tls';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import { Duplex } from 'node:stream';
 
 import Conf from '../conf.js';
 import {
@@ -570,46 +571,110 @@ describe.concurrent('ssl', function () {
     }
   });
 
-  test('destroy() kills a running query with certificate validation', async ({ skip }) => {
-    // destroy() opens a side connection on the socket IP to issue a KILL: this connection must not
-    // fail hostname verification, even though it uses the IP instead of the configured host
-    if (!sslEnable) return skip();
-    if (!ca) return skip();
-    if (isDeno() || isMaxscale(shareConn)) return skip();
-    if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 7, 10)) return skip();
-    if (net.isIP(Conf.baseConfig.host)) return skip();
+  // destroy() opens a side connection to issue a KILL. That connection authenticates with the real
+  // credentials, so it keeps the caller's TLS options (CONJS-389, CONJS-392): the certificate
+  // identity is validated against the configured host name, whether the connection targets the
+  // configured host (default) or the IP of the main socket (useIpForKillQuery).
+  for (const useIpForKillQuery of [false, true]) {
+    test(`destroy() kills a running query with certificate validation, useIpForKillQuery=${useIpForKillQuery}`, async ({
+      skip
+    }) => {
+      if (!sslEnable) return skip();
+      if (!ca) return skip();
+      if (isDeno() || isMaxscale(shareConn)) return skip();
+      if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 7, 10)) return skip();
+      if (net.isIP(Conf.baseConfig.host)) return skip();
 
-    const conn = await createConnection({
-      ssl: {
-        ca: ca,
-        checkServerIdentity: (servername) =>
-          servername === Conf.baseConfig.host || servername === 'localhost'
-            ? undefined
-            : new Error(`unexpected host ${servername}`)
-      },
-      port: sslPort
+      const validatedNames = [];
+      const conn = await createConnection({
+        useIpForKillQuery,
+        ssl: {
+          ca: ca,
+          checkServerIdentity: (servername) => {
+            validatedNames.push(servername);
+            return servername === Conf.baseConfig.host ? undefined : new Error(`unexpected host ${servername}`);
+          }
+        },
+        port: sslPort
+      });
+      const mainConnectionValidations = validatedNames.length;
+      const threadId = conn.threadId;
+      const running = conn.query('SELECT SLEEP(5)');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      conn.destroy();
+      try {
+        await running;
+        throw new Error('must have thrown error !');
+      } catch (err) {
+        assert.equal(err.code, 'ER_CMD_NOT_EXECUTED_DESTROYED');
+      }
+
+      let stillRunning = true;
+      for (let i = 0; i < 20 && stillRunning; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const rows = await shareConn.query('SELECT COUNT(*) as c FROM information_schema.PROCESSLIST WHERE ID = ?', [
+          threadId
+        ]);
+        stillRunning = rows[0].c > 0;
+      }
+      assert.isFalse(stillRunning, 'query must have been killed by destroy()');
+
+      // the KILL connection validated the certificate too, and only against the configured host
+      assert.isAbove(validatedNames.length, mainConnectionValidations);
+      assert.deepEqual([...new Set(validatedNames)], [Conf.baseConfig.host]);
     });
-    const threadId = conn.threadId;
-    const running = conn.query('SELECT SLEEP(5)');
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    conn.destroy();
-    try {
-      await running;
-      throw new Error('must have thrown error !');
-    } catch (err) {
-      assert.equal(err.code, 'ER_CMD_NOT_EXECUTED_DESTROYED');
-    }
 
-    let stillRunning = true;
-    for (let i = 0; i < 20 && stillRunning; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const rows = await shareConn.query('SELECT COUNT(*) as c FROM information_schema.PROCESSLIST WHERE ID = ?', [
-        threadId
-      ]);
-      stillRunning = rows[0].c > 0;
-    }
-    assert.isFalse(stillRunning, 'query must have been killed by destroy()');
-  });
+    test(`destroy() KILL connection rejects an untrusted certificate, useIpForKillQuery=${useIpForKillQuery}`, async ({
+      skip
+    }) => {
+      if (!sslEnable) return skip();
+      if (!ca) return skip();
+      if (isDeno() || isMaxscale(shareConn)) return skip();
+      if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 7, 10)) return skip();
+      if (net.isIP(Conf.baseConfig.host)) return skip();
+
+      // the main connection goes through to the server; the KILL connection reaches an impostor
+      const proxy = await impersonatingProxy(Conf.baseConfig.host, sslPort);
+      let threadId;
+      try {
+        const conn = await createConnection({
+          useIpForKillQuery,
+          ssl: {
+            ca: ca,
+            checkServerIdentity: (servername) =>
+              servername === Conf.baseConfig.host ? undefined : new Error(`unexpected host ${servername}`)
+          },
+          port: proxy.port
+        });
+        threadId = conn.threadId;
+        const running = conn.query('SELECT SLEEP(5)');
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        conn.destroy();
+        try {
+          await running;
+          throw new Error('must have thrown error !');
+        } catch (err) {
+          assert.equal(err.code, 'ER_CMD_NOT_EXECUTED_DESTROYED');
+        }
+
+        assert.equal(proxy.state.connections, 2, 'KILL connection must have reached the impostor');
+        assert.equal(
+          proxy.state.bytesAfterTls,
+          0,
+          'nothing, and above all no authentication, must be sent to an untrusted server'
+        );
+
+        // control: the impostor does capture the authentication of a connection skipping validation
+        await createConnection({ ssl: { rejectUnauthorized: false }, port: proxy.port })
+          .then((unchecked) => unchecked.end())
+          .catch(() => {});
+        assert.isAbove(proxy.state.bytesAfterTls, 0);
+      } finally {
+        proxy.close();
+        if (threadId) await shareConn.query('KILL ' + threadId).catch(() => {});
+      }
+    });
+  }
 
   test('CA name verification error', async ({ skip }) => {
     if (!sslEnable) return skip();
@@ -810,4 +875,80 @@ async function checkProtocol(conn, protocol) {
 async function validConnection(conn) {
   let rows = await conn.query("SELECT 'a' t");
   assert.deepEqual(rows, [{ t: 'a' }]);
+}
+
+/**
+ * TCP proxy that relays its first connection to the server untouched, and impersonates the server
+ * on the following ones: the server greeting is relayed, then, once the client asks for TLS, the
+ * proxy answers itself with a certificate the client does not trust, and records how much the
+ * client sends over that TLS session.
+ *
+ * @param host server host
+ * @param port server port
+ * @returns {Promise<{port: number, state: object, close: function}>} proxy
+ */
+function impersonatingProxy(host, port) {
+  // SSLRequest packet: 4 bytes header + 32 bytes payload, the last packet sent in clear
+  const SSL_REQUEST_LENGTH = 36;
+  const untrustedContext = tls.createSecureContext({
+    key: fs.readFileSync(new URL('../certificats/server.key', import.meta.url)),
+    cert: fs.readFileSync(new URL('../certificats/server.crt', import.meta.url))
+  });
+  const state = { connections: 0, bytesAfterTls: 0 };
+  const sockets = [];
+
+  const server = net.createServer((client) => {
+    const impersonate = ++state.connections > 1;
+    const upstream = net.createConnection({ host, port });
+    sockets.push(client, upstream);
+    client.on('error', () => {});
+    upstream.on('error', () => {});
+    client.on('close', () => upstream.destroy());
+    upstream.pipe(client);
+    if (!impersonate) {
+      upstream.on('close', () => client.destroy());
+      client.pipe(upstream);
+      return;
+    }
+
+    let received = Buffer.alloc(0);
+    let tlsInput = null;
+    client.on('data', (chunk) => {
+      if (tlsInput) return tlsInput.push(chunk);
+      received = Buffer.concat([received, chunk]);
+      if (received.length < SSL_REQUEST_LENGTH) return;
+
+      // client asked for TLS: the real server is left aside, the proxy answers in its place
+      upstream.unpipe(client);
+      upstream.destroy();
+      tlsInput = new Duplex({
+        read() {},
+        write(data, encoding, callback) {
+          client.write(data, callback);
+        }
+      });
+      tlsInput.push(received.subarray(SSL_REQUEST_LENGTH));
+      const secure = new tls.TLSSocket(tlsInput, { isServer: true, secureContext: untrustedContext });
+      secure.on('error', () => {});
+      secure.on('data', (data) => {
+        // what follows TLS is the authentication: record it, then hang up
+        state.bytesAfterTls += data.length;
+        client.destroy();
+      });
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(0, () => {
+      resolve({
+        port: server.address().port,
+        state,
+        close: () => {
+          server.close();
+          sockets.forEach((socket) => socket.destroy());
+        }
+      });
+    });
+  });
 }
