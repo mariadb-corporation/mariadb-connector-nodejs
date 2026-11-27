@@ -8,6 +8,7 @@ const { assert } = require('chai');
 const fs = require('fs');
 const Conf = require('../conf');
 const tls = require('tls');
+const net = require('net');
 const { isMaxscale, isMaxscaleMinVersion, getHostSuffix } = require('../base');
 const crypto = require('crypto');
 const errors = require('../../lib/misc/errors');
@@ -539,6 +540,42 @@ describe('ssl', function () {
     if (success && (!shareConn.info.isMariaDB() || !shareConn.info.hasMinVersion(11, 4, 0))) {
       throw new Error('Must have thrown an exception, since server identity must not have been verified !');
     }
+  });
+
+  // The certificate identity is validated against the configured host, also when it is an IP address:
+  // node.js does not record the IP a socket was connected with, and validated 'localhost' instead,
+  // rejecting a certificate issued for that IP.
+  it('server identity is validated against the configured host when it is an IP address', async function () {
+    if (!sslEnable) this.skip();
+    if (!ca) this.skip();
+    if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 7, 10)) this.skip();
+
+    // IP address the configured host is reached with
+    const ip = await new Promise((resolve, reject) => {
+      const socket = net.connect({ host: Conf.baseConfig.host, port: sslPort }, () => {
+        const address = socket.remoteAddress;
+        socket.destroy();
+        resolve(address);
+      });
+      socket.on('error', reject);
+    });
+
+    const validatedNames = [];
+    const conn = await base.createConnection({
+      host: ip,
+      ssl: {
+        ca: ca,
+        checkServerIdentity: (servername) => {
+          validatedNames.push(servername);
+        }
+      },
+      port: sslPort
+    });
+    await validConnection(conn);
+    await conn.end();
+
+    assert.isAbove(validatedNames.length, 0);
+    assert.deepEqual([...new Set(validatedNames)], [ip]);
   });
 
   it('CA name verification error', async function () {
