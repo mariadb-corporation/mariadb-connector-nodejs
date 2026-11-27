@@ -253,6 +253,47 @@ describe('ssl', function () {
     await conn.end();
   });
 
+  // Fingerprint validation of a self-signed (ephemeral) certificate asks the plugin for the
+  // server-side password hash, so it exercises a code path the plain ed25519 handshake never
+  // reaches. CONJS-356: Ed25519PasswordAuth#hash() threw `ReferenceError: seed is not defined`.
+  it('self signed certificate forcing with ed25519 password', async function () {
+    if (isMaxscale()) this.skip();
+    if (!sslEnable) this.skip();
+    if (
+      !shareConn.info.isMariaDB() ||
+      !shareConn.info.hasMinVersion(11, 4, 0) ||
+      shareConn.info.hasMinVersion(23, 0, 0)
+    )
+      this.skip();
+
+    try {
+      await shareConn.query("INSTALL SONAME 'auth_ed25519'").catch(() => {});
+      await shareConn.query('DROP USER IF EXISTS sslEd25519User' + getHostSuffix());
+      await shareConn.query(
+        'CREATE USER sslEd25519User' + getHostSuffix() + " IDENTIFIED VIA ed25519 USING PASSWORD('MySup8%rPassw@ord')"
+      );
+      await shareConn.query('GRANT SELECT ON *.* TO sslEd25519User' + getHostSuffix());
+    } catch (e) {
+      // ed25519 plugin not available on this server
+      this.skip();
+    }
+
+    try {
+      for (const ssl of [{ rejectUnauthorized: true }, true]) {
+        const conn = await base.createConnection({
+          user: 'sslEd25519User',
+          password: 'MySup8%rPassw@ord',
+          ssl: ssl,
+          port: sslPort
+        });
+        await validConnection(conn);
+        await conn.end();
+      }
+    } finally {
+      await shareConn.query('DROP USER IF EXISTS sslEd25519User' + getHostSuffix()).catch(() => {});
+    }
+  });
+
   it('ensure connection use SSL ', async function () {
     if (isMaxscale()) this.skip();
     if (!sslEnable) this.skip();
