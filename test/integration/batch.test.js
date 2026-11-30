@@ -248,8 +248,27 @@ describe.sequential(
             }
           ]
         ]);
+        const bulkWithoutUnitResults =
+          (conn.info.clientCapabilities & Capabilities.MARIADB_CLIENT_STMT_BULK_OPERATIONS) > 0n &&
+          (conn.info.clientCapabilities & Capabilities.BULK_UNIT_RESULTS) === 0n;
         if (res.affectedRows) {
           assert.equal(res.affectedRows, 4);
+        } else if (bulkWithoutUnitResults) {
+          // server without per-row bulk results (MariaDB < 11.5.1): one result per bulk packet.
+          // The first three rows have the same parameter types and share a packet, the last one
+          // (number in place of a boolean) needs a new type header, so another packet.
+          assert.deepEqual(res, [
+            {
+              affectedRows: 3,
+              insertId: 0n,
+              warningStatus: 0
+            },
+            {
+              affectedRows: 1,
+              insertId: 0n,
+              warningStatus: 0
+            }
+          ]);
         } else {
           assert.deepEqual(res, [
             {
