@@ -9,7 +9,7 @@ import BatchBulk from '../../../lib/cmd/batch-bulk.js';
 import * as FieldType from '../../../lib/const/field-type.js';
 
 // The bulk-execute header builder (parameterHeaderFromValue) and the same-header checker
-// (checkSameHeader) must agree on the field type for BigInt values. When they disagree,
+// (checkSameHeader) must agree on the field type of every parameter value. When they disagree,
 // consecutive identical rows are seen as a type change, so each row flushes its own packet
 // and the bulk execute degrades to one packet per row.
 
@@ -46,4 +46,40 @@ describe('batch bulk BigInt parameter header consistency', () => {
     const bigIntHeader = bulk.parameterHeaderFromValue([2n ** 63n], 1);
     assert.isFalse(bulk.checkSameHeader(bigIntHeader, [42], 1));
   });
+});
+
+describe('batch bulk Date parameter header consistency', () => {
+  test('Date header is accepted by the same-header checker', () => {
+    const { header, same } = headerAndCheck(new Date('2026-01-02T03:04:05.678Z'));
+    assert.equal(header[0], FieldType.DATETIME);
+    assert.isTrue(same);
+  });
+
+  test('checker still rejects a Date against a different header type', () => {
+    const bulk = newBulk();
+    const stringHeader = bulk.parameterHeaderFromValue(['2026-01-02'], 1);
+    assert.isFalse(bulk.checkSameHeader(stringHeader, [new Date()], 1));
+  });
+});
+
+describe('batch bulk header consistency for every parameter type', () => {
+  const samples = {
+    boolean: true,
+    'bigint < 2^63': 1n,
+    'bigint >= 2^63': 2n ** 63n,
+    integer: 1,
+    double: 1.5,
+    string: 'a',
+    Date: new Date(),
+    Buffer: Buffer.from('a'),
+    GeoJSON: { type: 'Point', coordinates: [1, 2] },
+    'toSqlString object': { toSqlString: () => 'a' },
+    'plain object': { a: 1 }
+  };
+
+  for (const [name, value] of Object.entries(samples)) {
+    test(`${name} header is accepted by the same-header checker`, () => {
+      assert.isTrue(headerAndCheck(value).same);
+    });
+  }
 });
