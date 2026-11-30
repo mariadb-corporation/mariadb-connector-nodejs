@@ -163,3 +163,55 @@ describe.concurrent('CompressionInputStream#currentCmd (mirrors 1d9ae05)', () =>
     assert.equal(cis.receiveQueue.peek(), notStarted);
   });
 });
+
+// the compressed header announces the uncompressed length (at most 16Mb): inflating must not go
+// past it, so a small deflate payload cannot expand without limit on the event loop
+describe.concurrent('CompressionInputStream bounded inflate', () => {
+  const opts = Object.assign(new EventEmitter(), new ConnOptions(Conf.baseConfig));
+
+  const compressedPacket = (payload, announcedLen) => {
+    const compressed = ZLib.deflateSync(payload);
+    const header = Buffer.alloc(7);
+    header[0] = compressed.length;
+    header[1] = compressed.length >>> 8;
+    header[2] = compressed.length >>> 16;
+    header[4] = announcedLen;
+    header[5] = announcedLen >>> 8;
+    header[6] = announcedLen >>> 16;
+    return Buffer.concat([header, compressed]);
+  };
+
+  const newStream = (errors, received) => {
+    const info = new ConnectionInformation({}, null, (err) => errors.push(err));
+    return new CompressionInputStream({ onData: (buf) => received.push(buf) }, new Queue(), opts, info);
+  };
+
+  test('payload inflating past the announced length is refused', () => {
+    const errors = [];
+    const received = [];
+    newStream(errors, received).onData(compressedPacket(Buffer.alloc(1024 * 1024), 100));
+    assert.equal(received.length, 0, 'nothing must reach the packet reader');
+    assert.equal(errors.length, 1);
+    assert.isTrue(errors[0].fatal);
+    assert.include(errors[0].message, 'Compressed packet could not be inflated to 100 bytes');
+  });
+
+  test('payload inflating short of the announced length is refused', () => {
+    const errors = [];
+    const received = [];
+    newStream(errors, received).onData(compressedPacket(Buffer.alloc(50), 100));
+    assert.equal(received.length, 0);
+    assert.equal(errors.length, 1);
+    assert.include(errors[0].message, 'inflated to 50 bytes, but header announced 100');
+  });
+
+  test('payload inflating to the announced length is passed on', () => {
+    const errors = [];
+    const received = [];
+    const payload = Buffer.alloc(100, 1);
+    newStream(errors, received).onData(compressedPacket(payload, 100));
+    assert.equal(errors.length, 0);
+    assert.equal(received.length, 1);
+    assert.isTrue(received[0].equals(payload));
+  });
+});
