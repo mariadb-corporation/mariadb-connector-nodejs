@@ -367,6 +367,39 @@ describe.concurrent('connection', () => {
     });
   }, 10000);
 
+  // The KILL sent by destroy() can be refused by the server: the id received in the handshake is
+  // not always the server's one (a proxy answering the handshake itself, like MySQL Router, sends
+  // connection id 0). The refusal used to be an unhandled rejection, ending the process.
+  test('connection.destroy() when the server refuses the KILL', async ({ skip }) => {
+    if (isMaxscale(shareConn)) return skip();
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on('unhandledRejection', onUnhandled);
+    const conn = await createConnection();
+    const realThreadId = conn.threadId;
+    try {
+      conn.info.threadId = 0;
+      const running = conn.query('SELECT SLEEP(3)');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      conn.destroy();
+      try {
+        await running;
+        throw new Error('must have thrown error !');
+      } catch (err) {
+        assert.equal(err.code, 'ER_CMD_NOT_EXECUTED_DESTROYED');
+        assert.isTrue(err.fatal);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.deepEqual(
+        unhandled.map((err) => err.message),
+        []
+      );
+    } finally {
+      process.removeListener('unhandledRejection', onUnhandled);
+      await shareConn.query('KILL ' + realThreadId).catch(() => {});
+    }
+  }, 10000);
+
   test('connection timeout connect (wrong url) with callback', async ({ skip }) => {
     const initTime = Date.now();
     await new Promise((resolve, reject) => {
