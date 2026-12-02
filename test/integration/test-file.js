@@ -439,6 +439,46 @@ describe('sql file import', () => {
     });
   });
 
+  // With sql_mode NO_BACKSLASH_ESCAPES, a backslash in a string is an ordinary character: the file is
+  // split into statements according to the mode of the session, and a statement of the file that
+  // changes sql_mode is executed before the statements following it are read (CONJS-400).
+  describe('NO_BACKSLASH_ESCAPES', () => {
+    const importWithSessionMode = async (sqlMode, file) => {
+      const conn = await base.createConnection({});
+      try {
+        await conn.query('CREATE TABLE fimp.nbe_import (id int, v varchar(20))');
+        await conn.query(`SET SESSION sql_mode='${sqlMode}'`);
+        await conn.importFile({ file: __dirname + '/../tools/' + file, database: 'fimp' });
+        return await shareConn.query('SELECT id, v FROM fimp.nbe_import ORDER BY id');
+      } finally {
+        await conn.end();
+      }
+    };
+
+    it('literal ending with a backslash, mode set on the session', async function () {
+      this.timeout(30000);
+      assert.deepEqual(await importWithSessionMode('NO_BACKSLASH_ESCAPES', 'data-nbe.sql'), [
+        { id: 1, v: 'C:\\' },
+        { id: 2, v: 'a;b' },
+        { id: 3, v: 'd:\\' },
+        { id: 4, v: 'end' }
+      ]);
+    });
+
+    ['', 'NO_BACKSLASH_ESCAPES'].forEach((sqlMode) => {
+      it(`mode changed by the file, session mode '${sqlMode}'`, async function () {
+        this.timeout(30000);
+        assert.deepEqual(await importWithSessionMode(sqlMode, 'data-nbe-mode.sql'), [
+          { id: 1, v: 'C:\\' },
+          { id: 2, v: 'a;b' },
+          { id: 3, v: "it's;" },
+          { id: 4, v: 'C:\\' },
+          { id: 5, v: 'end' }
+        ]);
+      });
+    });
+  });
+
   async function ensureLoaded() {
     const res = await shareConn.query('select count(*) as c from fimp.post');
     assert.equal(res[0].c, 3);
