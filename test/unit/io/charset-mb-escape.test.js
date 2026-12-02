@@ -13,17 +13,20 @@ import ConnectionInformation from '../../../lib/misc/connection-information.js';
 import * as Utils from '../../../lib/misc/utils.js';
 import { getMbRecognizer, escapeMb } from '../../../lib/misc/charset-mb.js';
 
-// Escaping under big5 / gbk / sjis / cp932 / gb18030, checked against the SERVER's definition
+// Escaping under big5 / gbk / sjis / cp932 / gb18030 / gb2312, checked against the SERVER's definition
 // of the charsets (strings/ctype-*.c), not the connector's recognizer: a lead byte the
 // connector takes for a head but the server reads alone (big5 0xFA-0xFE, CONJS-379) lets an
 // inserted 0x5C be eaten as an escape and a bare quote end the literal.
 // Also for strings (CONJS-380): the encoder (iconv-lite's big5 is Big5-HKSCS) produces sequences
 // the server reads as single bytes, so the escape must be applied to the encoded bytes.
+// Same for gb2312, which iconv-lite encodes as its superset GBK: a character that is not in gb2312
+// is sent as two bytes the server reads one by one, the second possibly being a backslash.
 
 const QUOTE = 0x27;
 const SLASH = 0x5c;
 
-// server-side lexer definitions (strings/ctype-big5.c, ctype-gbk.c, ctype-sjis.c, ctype-cp932.c;
+// server-side lexer definitions (strings/ctype-big5.c, ctype-gbk.c, ctype-sjis.c, ctype-cp932.c,
+// ctype-gb2312.c;
 // gb18030 as in MySQL ctype-gb18030.cc)
 const SERVER = {
   big5: {
@@ -47,6 +50,10 @@ const SERVER = {
         return 4;
       return 1;
     }
+  },
+  gb2312: {
+    head: (b) => b >= 0xa1 && b <= 0xf7,
+    len: (w, i) => (w[i + 1] >= 0xa1 && w[i + 1] <= 0xfe ? 2 : 1)
   }
 };
 SERVER.cp932 = SERVER.sjis;
@@ -88,7 +95,7 @@ export const wireOf = (out, write) => {
   return Buffer.from(out.buf.subarray(start, out.pos));
 };
 
-export const CHARSETS = ['big5', 'gbk', 'sjis', 'cp932', 'gb18030'];
+export const CHARSETS = ['big5', 'gbk', 'sjis', 'cp932', 'gb18030', 'gb2312'];
 const TAIL = Buffer.from(' OR 1=1 -- ', 'latin1');
 
 describe('multibyte charset escaping against the server lexer', () => {
@@ -169,6 +176,25 @@ describe('multibyte charset escaping against the server lexer', () => {
     assert.deepEqual([...escapeMb(mb, Buffer.from([0xfa, 0x5c, QUOTE]))], [0xfa, SLASH, SLASH, SLASH, QUOTE]);
     assert.deepEqual([...escapeMb(mb, Buffer.from([0xa1]))], [SLASH, 0xa1]);
     assert.deepEqual([...escapeMb(mb, Buffer.from('ab'))], [0x61, 0x62]);
+  });
+
+  test('gb2312: characters iconv encodes as GBK only are escaped as the single bytes the server reads', () => {
+    const out = makeOut('gb2312');
+    // U+4E57 -> 81 5C: 0x81 is not a gb2312 head, 0x5C is a backslash for the server
+    assert.deepEqual(
+      [...wireOf(out, () => out.writeStringEscapeQuote("\u4e57'"))],
+      [QUOTE, 0x81, SLASH, SLASH, SLASH, QUOTE, QUOTE]
+    );
+    // U+2010 -> A9 5C: 0xA9 is a gb2312 head, but 0x5C is not a gb2312 trail
+    assert.deepEqual(
+      [...wireOf(out, () => out.writeStringEscapeQuote("\u2010'"))],
+      [QUOTE, SLASH, 0xa9, SLASH, SLASH, SLASH, QUOTE, QUOTE]
+    );
+    // U+4E00 -> D2 BB, a gb2312 character, is not altered
+    assert.deepEqual(
+      [...wireOf(out, () => out.writeStringEscapeQuote("\u4e00'"))],
+      [QUOTE, 0xd2, 0xbb, SLASH, QUOTE, QUOTE]
+    );
   });
 
   test('big5: lead bytes 0xFA-0xFE are single bytes, as for the server', () => {

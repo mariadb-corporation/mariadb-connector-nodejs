@@ -10,6 +10,8 @@ import Conf from '../conf.js';
 // Under big5, a Buffer with lead byte 0xFA-0xFE (not a head for the server, CONJS-379) or a
 // string with a character iconv-lite encodes as Big5-HKSCS (U+56ED -> FB 5C, CONJS-380) could end
 // the string literal: a statement naming only mbEscapeUsers must never return a mbEscapeVault row.
+// Under gb2312, a string with a character iconv-lite encodes as GBK (U+4E57 -> 81 5C) could do the
+// same: the server reads the two bytes one by one, the second being a backslash.
 // gb18030 is unknown to MariaDB (CONJS-381): the server silently stayed on utf8mb4 while the
 // connector escaped for gb18030.
 describe('multibyte charset escaping', () => {
@@ -64,6 +66,34 @@ describe('multibyte charset escaping', () => {
         );
       }
       // values are not altered
+      const rows = await conn.query('SELECT ? AS v, ? AS w', ["\u4e00'x\\y", conn.escape("\u4e00'z")]);
+      assert.equal(rows[0].v, "\u4e00'x\\y");
+      assert.equal(rows[0].w, "'\u4e00\\'z'");
+    } finally {
+      await conn.end();
+    }
+  });
+
+  test('gb2312: string parameter and escape() stay inside the literal', async ({ skip }) => {
+    if (isMaxscale(shareConn)) return skip();
+    const conn = await createConnection({ charset: 'gb2312' });
+    try {
+      const sql = 'SELECT id, name FROM mbEscapeUsers WHERE avatar = ?';
+      // GBK only with trail 0x5C (head not / being a gb2312 head), GBK only, gb2312 character
+      for (const ch of ['\u4e57', '\u2010', '\u4e02', '\u4e00']) {
+        assert.deepEqual(await conn.query(sql, [ch + INJECTION]), [], `string ${ch}`);
+        assert.deepEqual(
+          await conn.query('SELECT id, name FROM mbEscapeUsers WHERE avatar = ' + conn.escape(ch + INJECTION)),
+          [],
+          `escape(${ch})`
+        );
+        assert.deepEqual(await conn.execute(sql, [ch + INJECTION]), [], `execute ${ch}`);
+      }
+      // Buffer parameter
+      for (const lead of [0x81, 0xa1, 0xa9, 0xf7, 0xf8, 0xfe]) {
+        assert.deepEqual(await conn.query(sql, [withLead(lead)]), [], `Buffer lead 0x${lead.toString(16)}`);
+      }
+      // gb2312 values are not altered
       const rows = await conn.query('SELECT ? AS v, ? AS w', ["\u4e00'x\\y", conn.escape("\u4e00'z")]);
       assert.equal(rows[0].v, "\u4e00'x\\y");
       assert.equal(rows[0].w, "'\u4e00\\'z'");
