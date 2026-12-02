@@ -18,6 +18,17 @@ describe('parse', () => {
       const res = Parse.splitQuery(Buffer.from('select ? // comment ? \n , ?', 'utf8'));
       assert.deepEqual(res, [7, 8, 26, 27]);
     });
+
+    it('NO_BACKSLASH_ESCAPES: a backslash does not escape the closing quote', () => {
+      const sql = Buffer.from("select 'C:\\' as a, '?' as b, ? as c", 'utf8');
+      assert.deepEqual(Parse.splitQuery(sql, true), [29, 30]);
+      // with backslash escapes, the first literal runs on to the next quote
+      assert.deepEqual(Parse.splitQuery(sql, false), [20, 21, 29, 30]);
+      assert.deepEqual(Parse.splitQuery(sql), [20, 21, 29, 30]);
+      // double-quoted string
+      const dblQuoted = Buffer.from('select "C:\\" as a, "?" as b, ? as c', 'utf8');
+      assert.deepEqual(Parse.splitQuery(dblQuoted, true), [29, 30]);
+    });
   });
 
   describe('split queries', () => {
@@ -85,6 +96,34 @@ describe('parse', () => {
       assert.deepEqual(res, ["select ? \\'// comment ; '\n , ?", '\nINSERT 1\n']);
     });
 
+    it('NO_BACKSLASH_ESCAPES: a backslash does not escape the closing quote', () => {
+      const sqlBytes = Buffer.from('INSERT INTO t VALUES (\'C:\\\');INSERT INTO t VALUES ("a;b\\");SELECT 1;', 'utf8');
+      const state = () => ({ buffer: sqlBytes, offset: 0, end: sqlBytes.length });
+      assert.deepEqual(Parse.parseQueries(state(), true), [
+        "INSERT INTO t VALUES ('C:\\')",
+        'INSERT INTO t VALUES ("a;b\\")',
+        'SELECT 1'
+      ]);
+      // with backslash escapes, the first literal is not closed: no statement ends
+      assert.deepEqual(Parse.parseQueries(state(), false), []);
+      assert.deepEqual(Parse.parseQueries(state()), []);
+    });
+
+    it('parsing stops after a statement naming sql_mode', () => {
+      const sqlBytes = Buffer.from(
+        "SELECT 1;/*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */;INSERT INTO t VALUES ('C:\\');SELECT 2;",
+        'utf8'
+      );
+      const buf = { buffer: sqlBytes, offset: 0, end: sqlBytes.length };
+      // the statements following the one changing the mode are left in the buffer
+      assert.deepEqual(Parse.parseQueries(buf, false), ['SELECT 1', "/*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */"]);
+      assert.isTrue(buf.sqlModeChange);
+      // once that statement is executed, parsing goes on with the resulting mode
+      assert.deepEqual(Parse.parseQueries(buf, true), ["INSERT INTO t VALUES ('C:\\')", 'SELECT 2']);
+      assert.isFalse(buf.sqlModeChange);
+      assert.equal(buf.offset, buf.end);
+    });
+
     it('escape quotes', () => {
       const sqlBytes = Buffer.from('select ? "// comment \\"; "\n , ?;\nINSERT 1\n;', 'utf8');
       const buf = {
@@ -142,6 +181,19 @@ describe('parse', () => {
       assert.deepEqual(res, {
         paramPositions: [7, 11, 32, 33],
         values: [1]
+      });
+    });
+
+    it('NO_BACKSLASH_ESCAPES: named placeholder after a literal ending with a backslash', () => {
+      const sql = "select 'C:\\' as a, ':id1' as b, :id2 as c";
+      assert.deepEqual(Parse.searchPlaceholder(sql, true), {
+        placeHolderIndex: ['id2'],
+        sql: "select 'C:\\' as a, ':id1' as b, ? as c"
+      });
+      const res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { id1: 1, id2: 2 }, () => sql, true);
+      assert.deepEqual(res, {
+        paramPositions: [32, 36],
+        values: [2]
       });
     });
 
