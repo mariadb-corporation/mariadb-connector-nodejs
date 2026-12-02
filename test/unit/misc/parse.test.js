@@ -132,6 +132,34 @@ describe.concurrent('parse', () => {
       assert.deepEqual(res, ['select ? # comment ; \n , ?', '\nINSERT 1\n']);
     });
 
+    test('NO_BACKSLASH_ESCAPES: a backslash does not escape the closing quote', () => {
+      const sqlBytes = Buffer.from('INSERT INTO t VALUES (\'C:\\\');INSERT INTO t VALUES ("a;b\\");SELECT 1;', 'utf8');
+      const state = () => ({ buffer: sqlBytes, offset: 0, end: sqlBytes.length });
+      assert.deepEqual(Parse.parseQueries(state(), true), [
+        "INSERT INTO t VALUES ('C:\\')",
+        'INSERT INTO t VALUES ("a;b\\")',
+        'SELECT 1'
+      ]);
+      // with backslash escapes, the first literal is not closed: no statement ends
+      assert.deepEqual(Parse.parseQueries(state(), false), []);
+      assert.deepEqual(Parse.parseQueries(state()), []);
+    });
+
+    test('parsing stops after a statement naming sql_mode', () => {
+      const sqlBytes = Buffer.from(
+        "SELECT 1;/*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */;INSERT INTO t VALUES ('C:\\');SELECT 2;",
+        'utf8'
+      );
+      const buf = { buffer: sqlBytes, offset: 0, end: sqlBytes.length };
+      // the statements following the one changing the mode are left in the buffer
+      assert.deepEqual(Parse.parseQueries(buf, false), ['SELECT 1', "/*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */"]);
+      assert.isTrue(buf.sqlModeChange);
+      // once that statement is executed, parsing goes on with the resulting mode
+      assert.deepEqual(Parse.parseQueries(buf, true), ["INSERT INTO t VALUES ('C:\\')", 'SELECT 2']);
+      assert.isFalse(buf.sqlModeChange);
+      assert.equal(buf.offset, buf.end);
+    });
+
     test('state persistence across buffer splits', () => {
       // Simulate a string literal split across two buffer reads,
       // mimicking how connection.js importFile manages the buffer:
