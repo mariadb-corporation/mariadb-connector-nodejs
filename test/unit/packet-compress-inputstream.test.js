@@ -193,7 +193,7 @@ describe.concurrent('CompressionInputStream bounded inflate', () => {
     assert.equal(received.length, 0, 'nothing must reach the packet reader');
     assert.equal(errors.length, 1);
     assert.isTrue(errors[0].fatal);
-    assert.include(errors[0].message, 'Compressed packet could not be inflated to 100 bytes');
+    assert.include(errors[0].message, 'Compressed packet does not inflate to the 100 bytes its header announces');
   });
 
   test('payload inflating short of the announced length is refused', () => {
@@ -202,7 +202,8 @@ describe.concurrent('CompressionInputStream bounded inflate', () => {
     newStream(errors, received).onData(compressedPacket(Buffer.alloc(50), 100));
     assert.equal(received.length, 0);
     assert.equal(errors.length, 1);
-    assert.include(errors[0].message, 'inflated to 50 bytes, but header announced 100');
+    assert.isTrue(errors[0].fatal);
+    assert.include(errors[0].message, 'Compressed packet does not inflate to the 100 bytes its header announces');
   });
 
   test('payload inflating to the announced length is passed on', () => {
