@@ -4,6 +4,7 @@
 'use strict';
 
 import fs from 'node:fs';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
@@ -42,37 +43,61 @@ describe.sequential('streaming', () => {
     buf2 = null;
   });
 
-  test('Streaming url content', async () => {
-    await shareConn.query('DROP TABLE IF EXISTS StreamingContent');
-    await shareConn.query(
-      'CREATE TABLE StreamingContent (id int NOT NULL AUTO_INCREMENT, b longblob, c' + ' varchar(10), PRIMARY KEY (id))'
-    );
-    await new Promise((resolve, reject) => {
-      const https = require('https');
-      https
-        .get(
-          'https://repo1.maven.org/maven2/org/mariadb/jdbc/mariadb-java-client/2.3.0/mariadb-java-client-2.3.0.jar',
-          (readableStream) => {
-            shareConn
-              .query('INSERT INTO StreamingContent (b, c) VALUE (?, ?)', [readableStream, null])
-              .then(() => shareConn.query('SELECT * FROM StreamingContent'))
-              .then((rows) => {
-                resolve();
-              })
-              .catch((err) => {
-                reject(err);
-              });
-          }
-        )
-        .on('error', (err) => {
-          if (err.code === 'ENOTFOUND' || err.code === 'ENETUNREACH') {
-            // if no network access or IP¨v6 not allowed, just skip error
-            resolve();
-            return;
-          }
-          reject(err);
-        });
+  test('Streaming url content', async ({ skip }) => {
+    const url =
+      'https://repo1.maven.org/maven2/org/mariadb/jdbc/mariadb-java-client/2.3.0/mariadb-java-client-2.3.0.jar';
+
+    // the content comes from an external site: ensure it is responding first,
+    // skipping the test when there is no network access or the site doesn't answer
+    const responding = await new Promise((resolve) => {
+      const req = https.request(url, { method: 'HEAD', timeout: 5000 }, (res) => {
+        res.resume();
+        resolve(res.statusCode === 200);
+      });
+      req.on('timeout', () => req.destroy());
+      req.on('error', () => resolve(false));
+      req.end();
     });
+    if (!responding) return skip();
+
+    // dedicated connection: if the download stops before the end, the INSERT never completes,
+    // and must not block the shared connection used by the following tests
+    const conn = await createConnection();
+    try {
+      await conn.query('DROP TABLE IF EXISTS StreamingContent');
+      await conn.query(
+        'CREATE TABLE StreamingContent (id int NOT NULL AUTO_INCREMENT, b longblob, c varchar(10), PRIMARY KEY (id))'
+      );
+      await new Promise((resolve, reject) => {
+        const req = https.get(url, { timeout: 10000 }, (readableStream) => {
+          if (readableStream.statusCode !== 200) {
+            readableStream.resume();
+            return reject(new Error(`unexpected HTTP status ${readableStream.statusCode} downloading ${url}`));
+          }
+          readableStream.on('close', () => {
+            if (!readableStream.complete) reject(new Error(`download of ${url} stopped before the end`));
+          });
+          conn
+            .query('INSERT INTO StreamingContent (b, c) VALUE (?, ?)', [readableStream, null])
+            .then(() => conn.query('SELECT * FROM StreamingContent'))
+            .then((rows) => {
+              assert.equal(rows.length, 1);
+              assert.equal(rows[0].b.length, Number(readableStream.headers['content-length']));
+              resolve();
+            })
+            .catch(reject);
+        });
+        req.on('timeout', () => {
+          reject(new Error(`download of ${url} stalled`));
+          req.destroy();
+        });
+        req.on('error', reject);
+      });
+      await conn.end();
+    } catch (err) {
+      conn.destroy();
+      throw err;
+    }
   }, 30000);
 
   test('Streaming single parameter', async ({ skip }) => {
