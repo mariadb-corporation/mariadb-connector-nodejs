@@ -368,12 +368,12 @@ describe.concurrent('basic query', () => {
     };
 
     let conn = await createConnection({ permitSetMultiParamEntries: true });
-    assert.equal(conn.escape(arr), "`stg`='let\\'g\\'o😊',`bool`=false,`nullVal`=NULL,`fctSt`='bla\\'bla'");
+    assert.equal(conn.escape(arr), "`stg`='let''g''o😊',`bool`=false,`nullVal`=NULL,`fctSt`='bla''bla'");
     await conn.end();
     conn = await createConnection({ permitSetMultiParamEntries: false });
     assert.equal(
       conn.escape(arr),
-      '\'{\\"stg\\":\\"let\\\'g\\\'o😊\\",\\"bool\\":false,\\"nullVal\\":null,\\"fctSt\\":{}}\''
+      '\'{\\"stg\\":\\"let\'\'g\'\'o😊\\",\\"bool\\":false,\\"nullVal\\":null,\\"fctSt\\":{}}\''
     );
     await conn.end();
   });

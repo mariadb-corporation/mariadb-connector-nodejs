@@ -51,13 +51,16 @@ const wireOf = (out, write) => {
   return wire;
 };
 
-/** true when the server lexer meets a quote that ends the literal before the end of content */
+/**
+ * true when the server lexer meets a quote that ends the literal before the end of content.
+ * A doubled quote is a quote of the value whatever the mode.
+ */
 function serverFindsBareQuote(content, noBackslashEscapes) {
   for (let i = 0; i < content.length; i++) {
     if (content[i] === SLASH && !noBackslashEscapes) {
       i++;
     } else if (content[i] === QUOTE) {
-      if (noBackslashEscapes && content[i + 1] === QUOTE) i++;
+      if (content[i + 1] === QUOTE) i++;
       else return true;
     }
   }
@@ -98,7 +101,7 @@ describe('latin1 / ascii / binary encoding of characters above U+00FF', () => {
       }
       assert.equal(
         wireOf(out, () => out.writeStringEscapeQuote("it's a \\ test")).toString('latin1'),
-        "'it\\'s a \\\\ test'"
+        "'it''s a \\\\ test'"
       );
     });
 
@@ -124,6 +127,13 @@ describe('latin1 / ascii / binary encoding of characters above U+00FF', () => {
             serverFindsBareQuote(wire.subarray(1, wire.length - 1), status !== 0),
             JSON.stringify(attack) + ' => ' + wire.toString('latin1')
           );
+          // escaped for backslash escapes, parsed by a server already in NO_BACKSLASH_ESCAPES mode
+          if (status === 0) {
+            assert.isFalse(
+              serverFindsBareQuote(wire.subarray(1, wire.length - 1), true),
+              JSON.stringify(attack) + ' => ' + wire.toString('latin1')
+            );
+          }
         }
       });
     }
@@ -144,6 +154,7 @@ describe('latin1 / ascii / binary encoding of characters above U+00FF', () => {
         const escaped = Utils.escape(opts, info, attack);
         for (const sent of [out.encodeString(escaped), wireOf(out, () => out.writeString(escaped))]) {
           assert.isFalse(serverFindsBareQuote(sent.subarray(1, sent.length - 1), false), sent.toString('latin1'));
+          assert.isFalse(serverFindsBareQuote(sent.subarray(1, sent.length - 1), true), sent.toString('latin1'));
         }
       }
       assert.equal(out.encodeString(Utils.escape(opts, info, 'ħ' + TAIL)).toString('latin1'), `'?${TAIL}'`);

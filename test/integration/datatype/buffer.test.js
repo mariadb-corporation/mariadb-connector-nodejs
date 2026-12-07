@@ -37,7 +37,7 @@ describe.concurrent('buffer', () => {
     const buf = Buffer.from(utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
     assert.equal(
       shareConn.escape(buf),
-      utf8Collation() ? "_binary'let\\'s r\\0cks\\n😊 🤘'" : "_binary'let\\'s r\\0cks\\nmore simple'"
+      utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
     );
     await shareConn.query('DROP TABLE IF EXISTS BufEscape');
     await shareConn.query('CREATE TABLE BufEscape(b blob)');
@@ -53,7 +53,7 @@ describe.concurrent('buffer', () => {
     const buf = Buffer.from(utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
     assert.equal(
       shareConn.escape(buf),
-      utf8Collation() ? "_binary'let\\'s r\\0cks\\n😊 🤘'" : "_binary'let\\'s r\\0cks\\nmore simple'"
+      utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
     );
     await shareConn.query('DROP TABLE IF EXISTS BufEscape2');
     await shareConn.query('CREATE TABLE BufEscape2(b blob)');
@@ -229,7 +229,7 @@ describe.concurrent('buffer', () => {
 
   test('escape plain Uint8Array', async function () {
     const bytes = new globalThis.TextEncoder().encode("..let's r\0cks\\..").subarray(2, 14);
-    assert.equal(shareConn.escape(bytes), "_binary'let\\'s r\\0cks\\\\'");
+    assert.equal(shareConn.escape(bytes), "_binary'let''s r\\0cks\\\\'");
     assert.equal(shareConn.escape(bytes), shareConn.escape(Buffer.from(bytes)));
     const rows = await shareConn.query('SELECT ' + shareConn.escape(bytes) + ' t');
     assert.deepEqual(rows, [{ t: Buffer.from(bytes) }]);

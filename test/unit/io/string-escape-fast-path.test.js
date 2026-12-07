@@ -33,9 +33,12 @@ const wireOf = (out, write) => {
   return Buffer.from(out.buf.subarray(start, out.pos));
 };
 
-/** what the server lexer expects, written independently of the connector */
+/**
+ * what the server lexer expects, written independently of the connector: the quote is doubled in
+ * both modes, the backslash and NUL are backslash-escaped unless NO_BACKSLASH_ESCAPES
+ */
 const expected = (status, str) =>
-  "'" + (status === NBE_MODE ? str.replace(/'/g, "''") : str.replace(/['\\\0]/g, (c) => '\\' + c)) + "'";
+  "'" + (status === NBE_MODE ? str : str.replace(/[\\\0]/g, (c) => '\\' + c)).replace(/'/g, "''") + "'";
 
 const ascii = (n) => 'abcdefghij'.repeat(Math.ceil(n / 10)).slice(0, n);
 const unicode = (n) => Array.from('héllo wörld 日本語 🎤🥂 '.repeat(n)).slice(0, n).join('');

@@ -17,9 +17,9 @@ describe.concurrent('string', () => {
   });
   test('String escape', async function () {
     assert.equal(shareConn.escape(null), 'NULL');
-    assert.equal(shareConn.escape("let'g'o😊"), "'let\\'g\\'o😊'");
+    assert.equal(shareConn.escape("let'g'o😊"), "'let''g''o😊'");
     const buf = "a'\nb\tc\rd\\e%_\u001a";
-    assert.equal(shareConn.escape(buf), "'a\\'\\nb\\tc\\rd\\\\e%_\\Z'");
+    assert.equal(shareConn.escape(buf), "'a''\\nb\\tc\\rd\\\\e%_\\Z'");
     let rows = await shareConn.query(' SELECT ' + shareConn.escape('\u0000\u001a') + ' t');
     assert.deepEqual(rows, [{ t: '\u0000\u001a' }]);
     rows = await shareConn.query(' SELECT ' + shareConn.escape(buf) + ' t');

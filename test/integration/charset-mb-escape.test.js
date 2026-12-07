@@ -68,7 +68,7 @@ describe('multibyte charset escaping', () => {
       // values are not altered
       const rows = await conn.query('SELECT ? AS v, ? AS w', ["\u4e00'x\\y", conn.escape("\u4e00'z")]);
       assert.equal(rows[0].v, "\u4e00'x\\y");
-      assert.equal(rows[0].w, "'\u4e00\\'z'");
+      assert.equal(rows[0].w, "'\u4e00''z'");
     } finally {
       await conn.end();
     }
@@ -96,7 +96,7 @@ describe('multibyte charset escaping', () => {
       // gb2312 values are not altered
       const rows = await conn.query('SELECT ? AS v, ? AS w', ["\u4e00'x\\y", conn.escape("\u4e00'z")]);
       assert.equal(rows[0].v, "\u4e00'x\\y");
-      assert.equal(rows[0].w, "'\u4e00\\'z'");
+      assert.equal(rows[0].w, "'\u4e00''z'");
     } finally {
       await conn.end();
     }

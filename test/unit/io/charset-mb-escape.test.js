@@ -21,6 +21,8 @@ import { getMbRecognizer, escapeMb } from '../../../lib/misc/charset-mb.js';
 // the server reads as single bytes, so the escape must be applied to the encoded bytes.
 // Same for gb2312, which iconv-lite encodes as its superset GBK: a character that is not in gb2312
 // is sent as two bytes the server reads one by one, the second possibly being a backslash.
+// The quote is doubled, never backslash-escaped, so the literal must also hold for a server that
+// runs with NO_BACKSLASH_ESCAPES while the connector believes it does not (status not yet read).
 
 const QUOTE = 0x27;
 const SLASH = 0x5c;
@@ -58,8 +60,12 @@ const SERVER = {
 };
 SERVER.cp932 = SERVER.sjis;
 
-/** true when the server lexer meets a quote that ends the literal before the end of wire */
-export function serverFindsBareQuote(wire, charset) {
+/**
+ * true when the server lexer meets a quote that ends the literal before the end of wire.
+ * A doubled quote is a quote of the value whatever the mode; a backslash escapes the next byte
+ * unless the server runs with NO_BACKSLASH_ESCAPES.
+ */
+export function serverFindsBareQuote(wire, charset, noBackslashEscapes = false) {
   const lex = SERVER[charset];
   let i = 0;
   while (i < wire.length) {
@@ -68,15 +74,23 @@ export function serverFindsBareQuote(wire, charset) {
       i += lex.len(wire, i);
       continue;
     }
-    if (b === SLASH) {
+    if (b === SLASH && !noBackslashEscapes) {
       i += 2;
       continue;
     }
-    if (b === QUOTE) return true;
+    if (b === QUOTE) {
+      if (wire[i + 1] !== QUOTE) return true;
+      i += 2;
+      continue;
+    }
     i++;
   }
   return false;
 }
+
+/** the literal holds whether or not the server really runs with NO_BACKSLASH_ESCAPES */
+const breaksOut = (wire, charset) =>
+  serverFindsBareQuote(wire, charset, false) || serverFindsBareQuote(wire, charset, true);
 
 export function makeOut(charset) {
   const opts = Object.assign(new EventEmitter(), {
@@ -106,7 +120,7 @@ describe('multibyte charset escaping against the server lexer', () => {
       for (let lead = 0x80; lead <= 0xff; lead++) {
         const attack = Buffer.concat([Buffer.from([lead, SLASH, QUOTE]), TAIL]);
         const wire = wireOf(out, () => out.writeBufferEscape(attack));
-        if (serverFindsBareQuote(wire, charset)) bad.push(lead.toString(16));
+        if (breaksOut(wire, charset)) bad.push(lead.toString(16));
         out.pos = 4;
       }
       assert.deepEqual(bad, [], `${charset}: injecting lead bytes`);
@@ -117,7 +131,7 @@ describe('multibyte charset escaping against the server lexer', () => {
       const bad = [];
       for (let lead = 0x80; lead <= 0xff; lead++) {
         const wire = wireOf(out, () => out.writeBufferEscape(Buffer.concat([Buffer.from([lead, QUOTE]), TAIL])));
-        if (serverFindsBareQuote(wire, charset)) bad.push(lead.toString(16));
+        if (breaksOut(wire, charset)) bad.push(lead.toString(16));
         out.pos = 4;
       }
       assert.deepEqual(bad, [], `${charset}: injecting lead bytes`);
@@ -140,11 +154,11 @@ describe('multibyte charset escaping against the server lexer', () => {
         const str = ch + "' OR 1=1 -- ";
         // parameter of a text-protocol query: quotes included
         const wire = wireOf(out, () => out.writeStringEscapeQuote(str));
-        if (serverFindsBareQuote(wire.subarray(1, wire.length - 1), charset)) bad.push(cp.toString(16));
+        if (breaksOut(wire.subarray(1, wire.length - 1), charset)) bad.push(cp.toString(16));
         out.pos = 4;
         // escape(): the application sends the returned string, encoded with the session charset
         const escaped = Iconv.encode(Utils.escape(opts, info, str), charset);
-        if (serverFindsBareQuote(escaped.subarray(1, escaped.length - 1), charset)) badEscape.push(cp.toString(16));
+        if (breaksOut(escaped.subarray(1, escaped.length - 1), charset)) badEscape.push(cp.toString(16));
       }
       assert.deepEqual(bad, [], `${charset}: injecting code points in query parameter`);
       assert.deepEqual(badEscape, [], `${charset}: injecting code points in escape()`);
@@ -172,8 +186,9 @@ describe('multibyte charset escaping against the server lexer', () => {
 
   test('escapeMb(): valid multibyte character verbatim, lone head and specials escaped', () => {
     const mb = getMbRecognizer('big5');
-    assert.deepEqual([...escapeMb(mb, Buffer.from([0xa1, 0x5c, QUOTE]))], [0xa1, 0x5c, SLASH, QUOTE]);
-    assert.deepEqual([...escapeMb(mb, Buffer.from([0xfa, 0x5c, QUOTE]))], [0xfa, SLASH, SLASH, SLASH, QUOTE]);
+    assert.deepEqual([...escapeMb(mb, Buffer.from([0xa1, 0x5c, QUOTE]))], [0xa1, 0x5c, QUOTE, QUOTE]);
+    assert.deepEqual([...escapeMb(mb, Buffer.from([0xfa, 0x5c, QUOTE]))], [0xfa, SLASH, SLASH, QUOTE, QUOTE]);
+    assert.deepEqual([...escapeMb(mb, Buffer.from('a"b\0'))], [0x61, SLASH, 0x22, 0x62, SLASH, 0x00]);
     assert.deepEqual([...escapeMb(mb, Buffer.from([0xa1]))], [SLASH, 0xa1]);
     assert.deepEqual([...escapeMb(mb, Buffer.from('ab'))], [0x61, 0x62]);
   });
@@ -183,17 +198,17 @@ describe('multibyte charset escaping against the server lexer', () => {
     // U+4E57 -> 81 5C: 0x81 is not a gb2312 head, 0x5C is a backslash for the server
     assert.deepEqual(
       [...wireOf(out, () => out.writeStringEscapeQuote("\u4e57'"))],
-      [QUOTE, 0x81, SLASH, SLASH, SLASH, QUOTE, QUOTE]
+      [QUOTE, 0x81, SLASH, SLASH, QUOTE, QUOTE, QUOTE]
     );
     // U+2010 -> A9 5C: 0xA9 is a gb2312 head, but 0x5C is not a gb2312 trail
     assert.deepEqual(
       [...wireOf(out, () => out.writeStringEscapeQuote("\u2010'"))],
-      [QUOTE, SLASH, 0xa9, SLASH, SLASH, SLASH, QUOTE, QUOTE]
+      [QUOTE, SLASH, 0xa9, SLASH, SLASH, QUOTE, QUOTE, QUOTE]
     );
     // U+4E00 -> D2 BB, a gb2312 character, is not altered
     assert.deepEqual(
       [...wireOf(out, () => out.writeStringEscapeQuote("\u4e00'"))],
-      [QUOTE, 0xd2, 0xbb, SLASH, QUOTE, QUOTE]
+      [QUOTE, 0xd2, 0xbb, QUOTE, QUOTE, QUOTE]
     );
   });
 

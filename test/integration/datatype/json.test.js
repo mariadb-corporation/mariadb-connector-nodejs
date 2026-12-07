@@ -18,7 +18,7 @@ describe.concurrent('json', () => {
   });
   test('json escape', async function () {
     const buf = { id: 2, val: "t'est" };
-    assert.equal(shareConn.escape(buf), '\'{\\"id\\":2,\\"val\\":\\"t\\\'est\\"}\'');
+    assert.equal(shareConn.escape(buf), '\'{\\"id\\":2,\\"val\\":\\"t\'\'est\\"}\'');
 
     const rows = await shareConn.query(' SELECT ' + shareConn.escape(buf) + ' t');
     assert.deepEqual(rows, [{ t: '{"id":2,"val":"t\'est"}' }]);
