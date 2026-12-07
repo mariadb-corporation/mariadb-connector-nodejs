@@ -60,7 +60,7 @@ describe('multibyte charset escaping', () => {
       // values are not altered
       const rows = await conn.query('SELECT ? AS v, ? AS w', ["一'x\\y", conn.escape("一'z")]);
       assert.equal(rows[0].v, "一'x\\y");
-      assert.equal(rows[0].w, "'一\\'z'");
+      assert.equal(rows[0].w, "'一''z'");
     } finally {
       await conn.end();
     }
