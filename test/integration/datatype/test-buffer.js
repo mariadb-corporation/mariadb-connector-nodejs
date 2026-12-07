@@ -25,7 +25,7 @@ describe('buffer', () => {
     const buf = Buffer.from(base.utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
     assert.equal(
       shareConn.escape(buf),
-      base.utf8Collation() ? "_binary'let\\'s r\\0cks\\n😊 🤘'" : "_binary'let\\'s r\\0cks\\nmore simple'"
+      base.utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
     );
     await shareConn.query('DROP TABLE IF EXISTS BufEscape');
     await shareConn.query('CREATE TABLE BufEscape(b blob)');
@@ -41,7 +41,7 @@ describe('buffer', () => {
     const buf = Buffer.from(base.utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
     assert.equal(
       shareConn.escape(buf),
-      base.utf8Collation() ? "_binary'let\\'s r\\0cks\\n😊 🤘'" : "_binary'let\\'s r\\0cks\\nmore simple'"
+      base.utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
     );
     await shareConn.query('DROP TABLE IF EXISTS BufEscape');
     await shareConn.query('CREATE TABLE BufEscape(b blob)');

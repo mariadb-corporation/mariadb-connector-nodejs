@@ -318,7 +318,7 @@ describe('Pool', () => {
 
     pool.on('connection', async (conn) => {
       assert.equal(pool.escape(new Date('1999-01-31 12:13:14.000')), "'1999-01-31 12:13:14'");
-      assert.equal(pool.escape(Buffer.from("let's rocks\n😊 🤘")), "_binary'let\\'s rocks\\n😊 🤘'");
+      assert.equal(pool.escape(Buffer.from("let's rocks\n😊 🤘")), "_binary'let''s rocks\\n😊 🤘'");
       assert.equal(pool.escape(19925.1), '19925.1');
       let prefix =
         (conn.info.isMariaDB() && conn.info.hasMinVersion(10, 1, 4)) ||
@@ -326,20 +326,20 @@ describe('Pool', () => {
           ? 'ST_'
           : '';
       assert.equal(pool.escape({ type: 'Point', coordinates: [20, 10] }), prefix + "PointFromText('POINT(20 10)')");
-      assert.equal(pool.escape({ id: 2, val: "t'est" }), '\'{\\"id\\":2,\\"val\\":\\"t\\\'est\\"}\'');
+      assert.equal(pool.escape({ id: 2, val: "t'est" }), '\'{\\"id\\":2,\\"val\\":\\"t\'\'est\\"}\'');
       const fctStr = new Object();
       fctStr.toSqlString = () => {
         return "bla'bla";
       };
-      assert.equal(pool.escape(fctStr), "'bla\\'bla'");
+      assert.equal(pool.escape(fctStr), "'bla''bla'");
       assert.equal(pool.escape(null), 'NULL');
-      assert.equal(pool.escape("let'g'o😊"), "'let\\'g\\'o😊'");
-      assert.equal(pool.escape("a'\nb\tc\rd\\e%_\u001a"), "'a\\'\\nb\\tc\\rd\\\\e%_\\Z'");
+      assert.equal(pool.escape("let'g'o😊"), "'let''g''o😊'");
+      assert.equal(pool.escape("a'\nb\tc\rd\\e%_\u001a"), "'a''\\nb\\tc\\rd\\\\e%_\\Z'");
       const arr = ["let'g'o😊", false, null, fctStr];
-      assert.equal(pool.escape(arr), "'let\\'g\\'o😊',false,NULL,'bla\\'bla'");
+      assert.equal(pool.escape(arr), "'let''g''o😊',false,NULL,'bla''bla'");
       // pool2 must have a connection to know the session escaping mode
       await pool2.query('DO 1');
-      assert.equal(pool2.escape(arr), "('let\\'g\\'o😊',false,NULL,'bla\\'bla')");
+      assert.equal(pool2.escape(arr), "('let''g''o😊',false,NULL,'bla''bla')");
 
       assert.equal(pool.escapeId('good_$one'), '`good_$one`');
       assert.equal(pool.escape(''), "''");
