@@ -404,7 +404,7 @@ describe('basic query callback', () => {
       if (err) {
         done(err);
       } else {
-        assert.equal(conn.escape(arr), "`stg`='let\\'g\\'o😊',`bool`=false,`nullVal`=NULL,`fctSt`='bla\\'bla'");
+        assert.equal(conn.escape(arr), "`stg`='let''g''o😊',`bool`=false,`nullVal`=NULL,`fctSt`='bla''bla'");
         conn.end();
         const conn2 = base.createCallbackConnection({ permitSetMultiParamEntries: false });
         conn2.connect((err) => {
@@ -413,7 +413,7 @@ describe('basic query callback', () => {
           } else {
             assert.equal(
               conn2.escape(arr),
-              '\'{\\"stg\\":\\"let\\\'g\\\'o😊\\",\\"bool\\":false,\\"nullVal\\":null,\\"fctSt\\":{}}\''
+              '\'{\\"stg\\":\\"let\'\'g\'\'o😊\\",\\"bool\\":false,\\"nullVal\\":null,\\"fctSt\\":{}}\''
             );
             conn2.end();
             done();

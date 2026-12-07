@@ -40,7 +40,7 @@ function escapedBytes(out, buf) {
 
 // Reproduce the server's mb-aware lexer pass: walk the wire bytes, consuming
 // a multi-byte char when isHead+length matches, otherwise interpreting an
-// unescaped 0x27 as the closing quote. Returns true if a bare quote is found
+// unescaped, undoubled 0x27 as the closing quote. Returns true if a bare quote is found
 // (i.e. the attacker successfully broke out of the string literal).
 function lexerEscapesQuote(wire, mb) {
   let i = 0;
@@ -62,7 +62,10 @@ function lexerEscapesQuote(wire, mb) {
       continue;
     }
     if (b === QUOTE) {
-      return true;
+      // a doubled quote is a quote of the value, a single one closes the literal
+      if (wire[i + 1] !== QUOTE) return true;
+      i += 2;
+      continue;
     }
     i++;
   }
@@ -134,10 +137,10 @@ describe('writeBufferEscape mb-aware', () => {
 
   it('utf8mb4: still uses fast path (no charset-aware loop)', () => {
     const out = makeOut('utf8mb4');
-    // Plain quote should still be escaped; 0xC2 0xA1 (¡ in utf-8) is irrelevant
+    // Plain quote should still be escaped, by doubling it; 0xC2 0xA1 (¡ in utf-8) is irrelevant
     // — utf8 trail bytes are 0x80-0xBF, never 0x5C, so the fast path is safe.
-    const wire = escapedBytes(out, Buffer.from([0xc2, 0xa1, QUOTE]));
-    assert.deepEqual([...wire], [0xc2, 0xa1, SLASH, QUOTE]);
+    const wire = escapedBytes(out, Buffer.from([0xc2, 0xa1, QUOTE, SLASH]));
+    assert.deepEqual([...wire], [0xc2, 0xa1, QUOTE, QUOTE, SLASH, SLASH]);
   });
 
   it('big5: trailing lone head byte at end of buffer is escaped', () => {

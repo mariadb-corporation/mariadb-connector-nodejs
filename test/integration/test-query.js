@@ -354,12 +354,12 @@ describe('basic query', () => {
     };
 
     base.createConnection({ permitSetMultiParamEntries: true }).then((conn) => {
-      assert.equal(conn.escape(arr), "`stg`='let\\'g\\'o😊',`bool`=false,`nullVal`=NULL,`fctSt`='bla\\'bla'");
+      assert.equal(conn.escape(arr), "`stg`='let''g''o😊',`bool`=false,`nullVal`=NULL,`fctSt`='bla''bla'");
       conn.end();
       base.createConnection({ permitSetMultiParamEntries: false }).then((conn2) => {
         assert.equal(
           conn2.escape(arr),
-          '\'{\\"stg\\":\\"let\\\'g\\\'o😊\\",\\"bool\\":false,\\"nullVal\\":null,\\"fctSt\\":{}}\''
+          '\'{\\"stg\\":\\"let\'\'g\'\'o😊\\",\\"bool\\":false,\\"nullVal\\":null,\\"fctSt\\":{}}\''
         );
         conn2.end();
         done();
