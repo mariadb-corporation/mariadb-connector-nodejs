@@ -6,6 +6,7 @@
 import { assert, describe, test } from 'vitest';
 
 import Packet from '../../../../lib/io/packet.js';
+import PacketNodeEncoded from '../../../../lib/io/packet-node-encoded.js';
 import * as FieldType from '../../../../lib/const/field-type.js';
 import * as Errors from '../../../../lib/misc/errors.js';
 import { parser } from '../../../../lib/cmd/decoder/text-decoder.js';
@@ -59,5 +60,49 @@ describe.concurrent('text-decoder BigInt length cap', () => {
       throw new Error('should not raise');
     });
     assert.equal(result, 123);
+  });
+});
+
+describe.concurrent('text-decoder JSON', () => {
+  const decoder = parser({ columnType: FieldType.JSON }, {});
+  const field = (str) => {
+    const buf = Buffer.from(str);
+    return new PacketNodeEncoded('utf8').update(Buffer.concat([Buffer.from([buf.length]), buf]), 0, buf.length + 1);
+  };
+
+  test('reports an invalid JSON value instead of throwing', () => {
+    // what JSON_ARRAYAGG() returns when its result is cut at group_concat_max_len
+    const packet = field('[1,2,]');
+    const calls = [];
+    const stub = (msg, fatal, info, sqlState, errno) => {
+      calls.push({ msg, fatal, sqlState, errno });
+      return new Error(msg);
+    };
+
+    const result = decoder(packet, {}, stub);
+
+    assert.equal(calls.length, 1, 'should have raised exactly one error');
+    assert.equal(calls[0].errno, Errors.client.ER_PARSING_JSON);
+    assert.equal(calls[0].sqlState, '22032');
+    assert.isFalse(calls[0].fatal);
+    assert.isTrue(calls[0].msg.startsWith('invalid JSON value: '), calls[0].msg);
+    assert.instanceOf(result, Error);
+    // the field is consumed, so that the following ones are read at their place
+    assert.equal(packet.pos, packet.end);
+  });
+
+  test('parses a valid JSON value', () => {
+    const result = decoder(field('{"id":2,"val":[1,2]}'), {}, () => {
+      throw new Error('should not raise');
+    });
+    assert.deepEqual(result, { id: 2, val: [1, 2] });
+  });
+
+  test('parses a null value', () => {
+    const packet = new PacketNodeEncoded('utf8').update(Buffer.from([0xfb]), 0, 1);
+    const result = decoder(packet, {}, () => {
+      throw new Error('should not raise');
+    });
+    assert.isNull(result);
   });
 });

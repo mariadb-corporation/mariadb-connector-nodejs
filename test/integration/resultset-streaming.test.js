@@ -415,6 +415,57 @@ describe.concurrent('results-set streaming', () => {
     });
   });
 
+  // an error that is not sent by the server: the result-set is read to the end, then stream ends in error,
+  // without the rows that follow the error
+  const streamEvents = (stream) =>
+    new Promise((resolve) => {
+      const events = [];
+      stream
+        .on('error', (e) => events.push(e.code))
+        .on('data', (row) => events.push(row.id))
+        .on('end', () => resolve(events));
+    });
+  const unsafeIntSql = 'SELECT 1 id, 1 val UNION ALL SELECT 2, 9007199254740993 UNION ALL SELECT 3, 1';
+  const unsafeIntOpts = { bigIntAsNumber: true, checkNumberRange: true };
+
+  test('Streaming unexpected error', async () => {
+    const conn = await createConnection();
+    try {
+      assert.deepEqual(await streamEvents(conn.queryStream({ sql: unsafeIntSql, ...unsafeIntOpts })), [
+        1,
+        'ER_PARSING_PRECISION'
+      ]);
+      assert.deepEqual(await streamEvents(conn.queryStream({ sql: 'SELECT 1 id, 2 id', checkDuplicate: true })), [
+        'ER_DUPLICATE_FIELD'
+      ]);
+
+      const prepare = await conn.prepare(unsafeIntSql);
+      assert.deepEqual(await streamEvents(prepare.executeStream([], unsafeIntOpts)), [1, 'ER_PARSING_PRECISION']);
+      prepare.close();
+
+      assert.deepEqual(await conn.query("SELECT '1' as t"), [{ t: '1' }]);
+    } finally {
+      await conn.end();
+    }
+  });
+
+  test('Streaming unexpected error with callback implementation', async () => {
+    const conn = createCallbackConnection();
+    try {
+      await new Promise((resolve, reject) => conn.connect((err) => (err ? reject(err) : resolve())));
+      assert.deepEqual(await streamEvents(conn.queryStream({ sql: unsafeIntSql, ...unsafeIntOpts })), [
+        1,
+        'ER_PARSING_PRECISION'
+      ]);
+      const rows = await new Promise((resolve, reject) =>
+        conn.query("SELECT '1' as t", (err, res) => (err ? reject(err) : resolve(res)))
+      );
+      assert.deepEqual(rows, [{ t: '1' }]);
+    } finally {
+      conn.end();
+    }
+  });
+
   test('Streaming error handling', async () => {
     await new Promise((resolve, reject) => {
       shareConn.queryStream('SELECT * FROM UnknownTable').on('error', (err) => {
