@@ -209,10 +209,11 @@ describe.concurrent('json', () => {
   });
 
   // JSON_ARRAYAGG() cuts its result at group_concat_max_len with a warning only: of the 3 rows, the second one has
-  // the value `[1,2,]`, that the server still announces as JSON.
+  // the value `[2,2,]`, that the server still announces as JSON.
+  // Values of that group are all the same, since the order in which they are aggregated is not defined.
   const cutJsonSql =
-    'SELECT t.g AS id, JSON_ARRAYAGG(t.a) AS j FROM (SELECT 1 g, 1 a UNION ALL SELECT 2, 1 UNION ALL SELECT 2, 2 ' +
-    'UNION ALL SELECT 2, 3 UNION ALL SELECT 2, 4 UNION ALL SELECT 3, 3) t GROUP BY t.g ORDER BY t.g';
+    'SELECT t.g AS id, JSON_ARRAYAGG(t.a) AS j FROM (SELECT 1 g, 1 a UNION ALL SELECT 2, 2 UNION ALL SELECT 2, 2 ' +
+    'UNION ALL SELECT 2, 2 UNION ALL SELECT 2, 2 UNION ALL SELECT 3, 3) t GROUP BY t.g ORDER BY t.g';
 
   // Connection on which cutJsonSql returns an invalid JSON value, null when the server does not return one.
   const invalidJsonConnection = async (create = createConnection) => {
@@ -220,7 +221,7 @@ describe.concurrent('json', () => {
     try {
       await check.query('SET SESSION group_concat_max_len = 4');
       const rows = await check.query(cutJsonSql);
-      if (!rows.meta[1].isDataTypeFormatJson() || rows[1].j !== '[1,2,]') return null;
+      if (!rows.meta[1].isDataTypeFormatJson() || rows[1].j !== '[2,2,]') return null;
     } catch (e) {
       // server without JSON_ARRAYAGG
       return null;
@@ -259,7 +260,7 @@ describe.concurrent('json', () => {
       const rows = await conn.query({ sql: cutJsonSql, autoJsonMap: false });
       assert.deepEqual(rows, [
         { id: 1, j: '[1]' },
-        { id: 2, j: '[1,2,]' },
+        { id: 2, j: '[2,2,]' },
         { id: 3, j: '[3]' }
       ]);
     } finally {
