@@ -68,7 +68,7 @@ describe.concurrent('test options', () => {
       arrayParenthesis: false,
       permitSetMultiParamEntries: false,
       rowsAsArray: false,
-      decimalAsNumber: false,
+      decimalAsNumber: undefined,
       insertIdAsNumber: false,
       typeCast: undefined,
       stream: undefined,

@@ -665,9 +665,10 @@ export interface QueryConfig {
   checkDuplicate?: boolean;
 
   /**
-   * force returning decimal values as Number in place of String
+   * force returning decimal values as Number in place of String.
+   * When explicitly set to false, decimal values are always returned as String, even if supportBigNumbers is set.
    *
-   * Default: false;
+   * Default: not set (String, unless supportBigNumbers is set)
    */
   decimalAsNumber?: boolean;
 

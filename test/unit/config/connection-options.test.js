@@ -278,6 +278,22 @@ describe.concurrent('test connection options', () => {
       assert.equal(new ConnOptions('mariadb://root:pass@example.com:3307/db?setAsString=true').setAsString, true);
       assert.equal(new ConnOptions({ setAsString: true }).setAsString, true);
     });
+
+    test('decimalAsNumber keeps not set apart from false', () => {
+      assert.isUndefined(new ConnOptions('mariadb://root:pass@example.com:3307/db').decimalAsNumber);
+      assert.isUndefined(new ConnOptions({}).decimalAsNumber);
+      assert.isUndefined(new ConnOptions({ decimalAsNumber: null }).decimalAsNumber);
+      assert.strictEqual(new ConnOptions({ decimalAsNumber: false }).decimalAsNumber, false);
+      assert.strictEqual(new ConnOptions({ decimalAsNumber: true }).decimalAsNumber, true);
+      assert.strictEqual(
+        new ConnOptions('mariadb://root:pass@example.com:3307/db?decimalAsNumber=false').decimalAsNumber,
+        false
+      );
+      assert.strictEqual(
+        new ConnOptions('mariadb://root:pass@example.com:3307/db?decimalAsNumber=true').decimalAsNumber,
+        true
+      );
+    });
   });
 
   test('redirection default value', () => {

@@ -149,6 +149,50 @@ describe.concurrent('integer with big value', () => {
     await shareConn.commit();
   });
 
+  test('decimalAsNumber false keeps decimal as string with supportBigNumbers', async function () {
+    const sql =
+      'SELECT CAST(128.30 AS DECIMAL(10,2)) d, CAST(129 AS DECIMAL(10,0)) i, CAST(NULL AS DECIMAL(10,2)) n, ' +
+      'CAST(12 AS SIGNED) small, 9007199254740993 big';
+    const bigNumbers = { d: 128.3, i: 129, n: null, small: 12, big: '9007199254740993' };
+    const decimalStrings = { d: '128.30', i: '129', n: null, small: 12, big: '9007199254740993' };
+
+    const check = async (conn, opts, expected) => {
+      assert.deepEqual(await conn.query({ sql, ...opts }), [expected]);
+      assert.deepEqual(await conn.execute({ sql, ...opts }), [expected]);
+    };
+
+    // option set for one command
+    await check(shareConn, { supportBigNumbers: true }, bigNumbers);
+    await check(shareConn, { supportBigNumbers: true, decimalAsNumber: false }, decimalStrings);
+    await check(shareConn, { supportBigNumbers: true, decimalAsNumber: true }, bigNumbers);
+
+    // option set on the connection
+    let conn = await createConnection({ supportBigNumbers: true, decimalAsNumber: false });
+    try {
+      await check(conn, {}, decimalStrings);
+      await check(conn, { decimalAsNumber: true }, bigNumbers);
+    } finally {
+      await conn.end();
+    }
+
+    // supportBigNumbers on the connection, decimalAsNumber for one command
+    conn = await createConnection({ supportBigNumbers: true });
+    try {
+      await check(conn, {}, bigNumbers);
+      await check(conn, { decimalAsNumber: false }, decimalStrings);
+    } finally {
+      await conn.end();
+    }
+
+    // and the other way round
+    conn = await createConnection({ decimalAsNumber: false });
+    try {
+      await check(conn, { supportBigNumbers: true }, decimalStrings);
+    } finally {
+      await conn.end();
+    }
+  });
+
   test('decimal value without truncation unsigned', async function () {
     await shareConn.beginTransaction();
     await shareConn.query(
