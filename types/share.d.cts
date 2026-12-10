@@ -648,6 +648,12 @@ export interface QueryConfig {
   bitOneIsBoolean?: boolean;
 
   /**
+   * Return SET columns as the string the server sends ('a,b') rather than as an array of strings (['a', 'b']).
+   * (Default: false)
+   */
+  setAsString?: boolean;
+
+  /**
    * Indicate if an array is included in parentheses. This option permits compatibility with the connector version < 2.5
    */
   arrayParenthesis?: boolean;

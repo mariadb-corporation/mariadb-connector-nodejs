@@ -76,6 +76,7 @@ describe.concurrent('test options', () => {
       bulk: true,
       keepEof: false,
       jsonStrings: false,
+      setAsString: false,
       keepAliveDelay: undefined,
       permitLocalInfile: false,
       bigNumberStrings: false,

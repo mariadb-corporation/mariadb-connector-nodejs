@@ -268,6 +268,7 @@ async function testMisc(): Promise<void> {
   await createConnection({
     bitOneIsBoolean: false,
     jsonStrings: true,
+    setAsString: true,
     permitConnectionWhenExpired: true,
     restrictedAuth: ['mysql_native_password', 'client_ed25519'],
     permitRedirect: false,

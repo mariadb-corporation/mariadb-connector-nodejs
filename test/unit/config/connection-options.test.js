@@ -271,6 +271,13 @@ describe.concurrent('test connection options', () => {
       assert.equal(result.autoJsonMap, false);
       assert.equal(result.jsonStrings, true);
     });
+
+    test('setAsString', () => {
+      assert.equal(new ConnOptions('mariadb://root:pass@example.com:3307/db').setAsString, false);
+      assert.equal(new ConnOptions('mariadb://root:pass@example.com:3307/db?setAsString=false').setAsString, false);
+      assert.equal(new ConnOptions('mariadb://root:pass@example.com:3307/db?setAsString=true').setAsString, true);
+      assert.equal(new ConnOptions({ setAsString: true }).setAsString, true);
+    });
   });
 
   test('redirection default value', () => {
