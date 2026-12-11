@@ -12,11 +12,19 @@ import CompressionOutputStream from '../../../lib/io/compression-output-stream.j
 describe.concurrent('compression output stream', () => {
   // compressed packets written to the socket: 3 bytes payload length, sequence, then 3 bytes length of the
   // payload before compression, that is 0 when the payload is not compressed
-  const send = (data) => {
+  const send = (data, events = []) => {
     const written = [];
-    const out = new CompressionOutputStream({ write: (buf) => written.push(Buffer.from(buf)) }, {}, {});
+    const socket = {
+      write: (buf) => {
+        events.push('write');
+        written.push(Buffer.from(buf));
+      },
+      cork: () => events.push('cork'),
+      uncork: () => events.push('uncork')
+    };
+    const out = new CompressionOutputStream(socket, {}, {});
     const cmd = { compressSequenceNo: -1 };
-    out.writeBuf(data, cmd);
+    for (const part of Array.isArray(data) ? data : [data]) out.writeBuf(part, cmd);
     out.flush(true, cmd);
 
     const all = Buffer.concat(written);
@@ -76,6 +84,47 @@ describe.concurrent('compression output stream', () => {
       ]
     );
     assert.isTrue(content(packets).equals(data));
+  });
+
+  test('header and compressed data are sent together', () => {
+    // the socket has no delay: without cork, the 7 bytes of the header would be sent alone
+    const events = [];
+    send(Buffer.alloc(100000, 'a'), events);
+    assert.deepEqual(events, ['cork', 'write', 'write', 'uncork']);
+
+    // one write when not compressed
+    events.length = 0;
+    send(Buffer.alloc(1000, 'a'), events);
+    assert.deepEqual(events, ['write']);
+  });
+
+  test('Uint8Array that is not a Buffer', () => {
+    // a view on a part of an ArrayBuffer: offset and length have to be respected
+    const bytes = new Uint8Array(5000).map((v, i) => i % 251);
+    const view = bytes.subarray(1000, 4000);
+    const packets = send(view);
+    assert.isTrue(content(packets).equals(Buffer.from(bytes.slice(1000, 4000))));
+  });
+
+  test('data remaining after a full buffer, of nearly the size of a new buffer', () => {
+    // the buffer allocated for what remains has to count the 7 bytes of the header: the last bytes were lost
+    // when data was 5 or 6 bytes less than the buffer
+    const pattern = (len, shift) => {
+      const buf = Buffer.allocUnsafe(len);
+      for (let i = 0; i < len; i++) buf[i] = 65 + ((i + shift) % 23);
+      return buf;
+    };
+    const first = pattern(0xffffff - 100, 0);
+    for (const bufferSize of [2048, 131072, 1048576]) {
+      for (const remaining of [bufferSize - 7, bufferSize - 6, bufferSize - 5, bufferSize - 4]) {
+        const second = pattern(100 + remaining, 7);
+        const packets = send([first, second]);
+        assert.equal(packets.length, 2);
+        assert.equal(packets[0].uncompressedLen, 0xffffff);
+        assert.equal(packets[1].uncompressedLen, remaining, `${remaining} bytes remaining`);
+        assert.isTrue(content(packets).equals(Buffer.concat([first, second])), `${remaining} bytes remaining`);
+      }
+    }
   });
 
   test('more than 16M of data that compression reduces', () => {
