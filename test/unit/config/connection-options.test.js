@@ -296,6 +296,32 @@ describe.concurrent('test connection options', () => {
     });
   });
 
+  test('utcDates', () => {
+    assert.strictEqual(new ConnOptions({}).utcDates, false);
+    assert.strictEqual(new ConnOptions({}).timezone, 'local');
+
+    // the session has to be in UTC: timezone is 'Z' when not set
+    let result = new ConnOptions({ utcDates: true });
+    assert.strictEqual(result.utcDates, true);
+    assert.strictEqual(result.timezone, 'Z');
+    result = new ConnOptions('mariadb://root:pass@example.com:3307/db?utcDates=true');
+    assert.strictEqual(result.utcDates, true);
+    assert.strictEqual(result.timezone, 'Z');
+    assert.strictEqual(new ConnOptions('mariadb://root:pass@example.com:3307/db?utcDates=false').utcDates, false);
+
+    for (const timezone of ['Z', 'UTC', 'Etc/UTC', 'Etc/GMT', '+00:00']) {
+      assert.strictEqual(new ConnOptions({ utcDates: true, timezone }).timezone, timezone);
+    }
+    for (const timezone of ['local', 'auto', '+01:00', 'Europe/Paris']) {
+      assert.throws(
+        () => new ConnOptions({ utcDates: true, timezone }),
+        RangeError,
+        `utcDates needs the timezone option to be 'Z'. was '${timezone}'`
+      );
+      assert.strictEqual(new ConnOptions({ timezone }).utcDates, false);
+    }
+  });
+
   test('redirection default value', () => {
     let result = new ConnOptions({});
     assert.equal(result.permitRedirect, false);

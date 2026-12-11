@@ -574,6 +574,16 @@ export interface QueryConfig {
   dateStrings?: boolean;
 
   /**
+   * Exchange `Date` values as UTC date and time, not as date and time of the Node.js timezone:
+   * a `Date` parameter is sent with its UTC date and time, a DATE, DATETIME or TIMESTAMP value is
+   * read as a UTC one.
+   * As a connection option it needs the session to be in UTC: `timezone` is 'Z' when not set,
+   * and any other timezone is refused.
+   * Default to false.
+   */
+  utcDates?: boolean;
+
+  /**
    * Forces use of the indicated timezone, rather than the current Node.js timezone.
    * Possible values are Z for UTC, local or ±HH:MM format
    */

@@ -51,6 +51,7 @@ describe.concurrent('test options', () => {
       checkDuplicate: true,
       checkNumberRange: false,
       dateStrings: false,
+      utcDates: false,
       foundRows: true,
       logger: {
         error: null,
