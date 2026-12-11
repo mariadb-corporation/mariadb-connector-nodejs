@@ -152,7 +152,7 @@ export interface PoolConfig extends ConnectionConfig {
 
   /**
    * Use COM_STMT_RESET when releasing a connection to pool.
-   * Default: true
+   * Default: false
    */
   resetAfterUse?: boolean;
 
