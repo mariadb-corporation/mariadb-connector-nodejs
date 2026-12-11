@@ -476,19 +476,15 @@ describe.concurrent('Error', () => {
     await shareConn.query('DROP TABLE IF EXISTS execute_no_parameter');
     await shareConn.query('CREATE TABLE execute_no_parameter (id int, id2 int, id3 int)');
     try {
+      // without values, SQL is sent as it is, without searching for placeholders: the server answers
       await shareConn.query('INSERT INTO execute_no_parameter values (?, ?, ?)', []);
       throw new Error('must have thrown error !');
     } catch (err) {
-      assert.equal(err.errno, 45016);
-      assert.equal(err.sqlState, 'HY000');
-      assert.equal(err.code, 'ER_MISSING_PARAMETER');
+      assert.equal(err.errno, 1064);
+      assert.equal(err.sqlState, '42000');
+      assert.equal(err.code, 'ER_PARSE_ERROR');
       assert.isTrue(!err.fatal);
-      assert.ok(
-        err.message.includes(
-          'Parameter at position 1 is not set\n' +
-            'sql: INSERT INTO execute_no_parameter values (?, ?, ?) - parameters:[]'
-        )
-      );
+      assert.ok(err.message.includes('sql: INSERT INTO execute_no_parameter values (?, ?, ?) - parameters:[]'));
       const rows = await shareConn.query("SELECT '1'");
       assert.deepEqual(rows, [{ 1: '1' }]);
     }

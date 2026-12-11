@@ -172,18 +172,14 @@ describe.concurrent('Placeholder', () => {
     await conn.query('DROP TABLE IF EXISTS execute_no_parameter');
     await conn.query('CREATE TABLE execute_no_parameter (id int, id2 int, id3 int)');
     try {
+      // without values, SQL is sent as it is, without searching for placeholders: the server answers
       await conn.query('INSERT INTO execute_no_parameter values (:t1, :t2, :t3)', []);
       throw new Error('must have thrown error!');
     } catch (err) {
-      assert.equal(err.errno, 45018);
-      assert.equal(err.sqlState, 'HY000');
+      assert.equal(err.errno, 1064);
+      assert.equal(err.sqlState, '42000');
       assert(!err.fatal);
-      assert.ok(
-        err.message.includes(
-          "Placeholder 't1' is not defined\n" +
-            'sql: INSERT INTO execute_no_parameter values (:t1, :t2, :t3) - parameters:{}'
-        )
-      );
+      assert.ok(err.message.includes('sql: INSERT INTO execute_no_parameter values (:t1, :t2, :t3) - parameters:{}'));
       await conn.end();
     }
   });
