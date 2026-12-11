@@ -204,4 +204,38 @@ describe('datetime with option utcDates', () => {
       await conn.query('DROP TABLE IF EXISTS table_date_utc2');
     }
   });
+
+  test('year with less than 4 digits is the same year in text and binary protocol', async ({ skip }) => {
+    if (!supported) return skip();
+    // a 2 digits year in a datetime literal would be 19xx or 20xx for the server
+    const sql = 'SELECT CAST(CAST(? AS DATETIME(3)) AS CHAR) v';
+    for (const year of ['0005', '0050', '0075', '0099', '0100', '0999']) {
+      const date = new Date(`${year}-03-04T05:06:07.890Z`);
+      const value = [{ v: `${year}-03-04 05:06:07.890` }];
+      assert.deepEqual(await conn.query(sql, [date]), value, `text protocol, year ${year}`);
+      assert.deepEqual(await conn.execute(sql, [date]), value, `binary protocol, year ${year}`);
+      // without utcDates, values depend on the timezone, but not on the protocol
+      assert.deepEqual(await localConn.query(sql, [date]), await localConn.execute(sql, [date]), `local, year ${year}`);
+    }
+  });
+
+  test('query option applies to the Date values of an array or of an object', async ({ skip }) => {
+    if (!supported) return skip();
+    const date = new Date('2024-02-29T23:30:15.000Z');
+    let rows = await localConn.query({ sql: 'SELECT CAST(LEAST(?) AS CHAR) v', utcDates: true }, [[date, date]]);
+    assert.equal(rows[0].v, '2024-2-29 23:30:15');
+
+    await conn.query('DROP TABLE IF EXISTS table_date_utc3');
+    await conn.query('CREATE TABLE table_date_utc3 (id int, dt DATETIME)');
+    try {
+      await localConn.query(
+        { sql: 'INSERT INTO table_date_utc3 SET ?', utcDates: true, permitSetMultiParamEntries: true },
+        [{ id: 1, dt: date }]
+      );
+      rows = await conn.query({ sql: 'SELECT * FROM table_date_utc3', dateStrings: true });
+      assert.deepEqual(rows, [{ id: 1, dt: '2024-02-29 23:30:15' }]);
+    } finally {
+      await conn.query('DROP TABLE IF EXISTS table_date_utc3');
+    }
+  });
 });

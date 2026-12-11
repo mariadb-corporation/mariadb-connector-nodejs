@@ -41,6 +41,12 @@ describe.concurrent('basic query', () => {
     assert.deepEqual(await shareConn.query({ sql: "SELECT '1' t", namedPlaceholders: true }, []), [{ t: '1' }]);
   });
 
+  test('query option arrayParenthesis', async function () {
+    // an option of the query, not only of the connection
+    assert.deepEqual(await shareConn.query({ sql: 'SELECT 2 IN ? t', arrayParenthesis: true }, [[1, 2]]), [{ t: 1 }]);
+    assert.deepEqual(await shareConn.query('SELECT 2 IN (?) t', [[1, 2]]), [{ t: 1 }]);
+  });
+
   test('query with null placeholder', async function () {
     let rows = await shareConn.query('select ? as a', [null]);
     assert.deepEqual(rows, [{ a: null }]);
