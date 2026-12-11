@@ -23,6 +23,24 @@ describe.concurrent('basic query', () => {
     await conn.end();
   });
 
+  test('query with empty array of values', async function () {
+    assert.deepEqual(await shareConn.query("SELECT '1' t", []), [{ t: '1' }]);
+    assert.deepEqual(await shareConn.query({ sql: "SELECT '1' t", rowsAsArray: true }, []), [['1']]);
+    assert.deepEqual(await shareConn.query("SELECT 'a?' t /* ? */", []), [{ t: 'a?' }]);
+    // SQL is sent as it is: a placeholder without value is a syntax error for the server
+    try {
+      await shareConn.query('SELECT ? t', []);
+      throw new Error('must have thrown error !');
+    } catch (err) {
+      assert.equal(err.errno, 1064);
+      assert.equal(err.sqlState, '42000');
+    }
+    const rows = [];
+    for await (const row of shareConn.queryStream("SELECT '1' t", [])) rows.push(row);
+    assert.deepEqual(rows, [{ t: '1' }]);
+    assert.deepEqual(await shareConn.query({ sql: "SELECT '1' t", namedPlaceholders: true }, []), [{ t: '1' }]);
+  });
+
   test('query with null placeholder', async function () {
     let rows = await shareConn.query('select ? as a', [null]);
     assert.deepEqual(rows, [{ a: null }]);
