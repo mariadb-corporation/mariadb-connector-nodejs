@@ -63,6 +63,99 @@ describe.concurrent('text-decoder BigInt length cap', () => {
   });
 });
 
+describe.concurrent('text-decoder BigInt as number or string', () => {
+  const field = (str) => {
+    const buf = Buffer.from(str);
+    return new Packet().update(Buffer.concat([Buffer.from([buf.length]), buf]), 0, buf.length + 1);
+  };
+
+  // what the options are documented to return, computed from the exact value
+  const expected = (str, opts) => {
+    const val = BigInt(str);
+    const safe = Number.isSafeInteger(Number(val));
+    if (opts.bigIntAsNumber && opts.checkNumberRange && !safe) return 'error';
+    if (opts.supportBigNumbers && (opts.bigNumberStrings || !safe)) return val.toString();
+    return Number(val);
+  };
+
+  const values = [
+    '0',
+    '-1',
+    '123456789012345', // 15 digits
+    '1234567890123456', // 16 digits, safe
+    '-1234567890123456',
+    '9007199254740991', // max safe integer
+    '-9007199254740991',
+    '9007199254740992', // first that is not safe
+    '-9007199254740992',
+    '9007199254740993', // not exact as a number
+    '-9007199254740993',
+    '9223372036854775807', // max signed
+    '-9223372036854775808', // min signed
+    '18446744073709551615', // max unsigned
+    '10000000000000000000',
+    // ZEROFILL
+    '00000000000000000000',
+    '00000000000000000123',
+    '00009007199254740991',
+    '00009007199254740993',
+    '0000000001'
+  ];
+  const optionSets = [
+    { bigIntAsNumber: true },
+    { bigIntAsNumber: true, checkNumberRange: true },
+    { supportBigNumbers: true },
+    { supportBigNumbers: true, bigNumberStrings: true },
+    { supportBigNumbers: true, bigIntAsNumber: true },
+    { supportBigNumbers: true, bigIntAsNumber: true, checkNumberRange: true },
+    { supportBigNumbers: true, bigNumberStrings: true, bigIntAsNumber: true }
+  ];
+
+  for (const opts of optionSets) {
+    test(`options ${JSON.stringify(opts)}`, () => {
+      const decoder = parser({ columnType: FieldType.BIGINT }, opts);
+      for (const str of values) {
+        const packet = field(str);
+        const errors = [];
+        const result = decoder(packet, opts, (msg, fatal, info, sqlState, errno) => {
+          errors.push({ msg, errno });
+          return 'error';
+        });
+        const exp = expected(str, opts);
+        assert.strictEqual(result, exp, `value ${str}`);
+        assert.equal(packet.pos, packet.end, `value ${str} must be consumed`);
+        if (exp === 'error') {
+          assert.equal(errors.length, 1);
+          assert.equal(errors[0].errno, Errors.client.ER_PARSING_PRECISION);
+          assert.equal(errors[0].msg, `value ${BigInt(str)} can't safely be converted to number`);
+        } else {
+          assert.equal(errors.length, 0, `value ${str}`);
+        }
+      }
+    });
+  }
+
+  test('null value', () => {
+    const packet = new Packet().update(Buffer.from([0xfb]), 0, 1);
+    assert.isNull(parser({ columnType: FieldType.BIGINT }, { supportBigNumbers: true })(packet, {}, () => {}));
+  });
+
+  test('value at the length cap', () => {
+    // 1024 digits: not a number anymore, still the exact value as a string
+    const opts = { supportBigNumbers: true };
+    const digits = '9'.repeat(1024);
+    assert.strictEqual(
+      parser({ columnType: FieldType.BIGINT }, opts)(numericField(1024), opts, () => {}),
+      digits
+    );
+    const asNumber = { bigIntAsNumber: true };
+    assert.strictEqual(
+      parser({ columnType: FieldType.BIGINT }, asNumber)(numericField(1024), asNumber, () => {}),
+      Infinity
+    );
+  });
+});
+
 describe.concurrent('text-decoder JSON', () => {
   const decoder = parser({ columnType: FieldType.JSON }, {});
   const field = (str) => {
