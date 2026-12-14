@@ -11,6 +11,13 @@ describe.concurrent('collations', () => {
     assert.strictEqual(Collations.fromCharset('unknown'), undefined);
   });
 
+  test('fromCharset with the name of an Array or Object property', () => {
+    // charsets are not searched in an Array or an Object, that would answer its own properties
+    for (const name of ['constructor', 'length', 'push', 'toString', 'hasOwnProperty', '__proto__', 'valueOf']) {
+      assert.isUndefined(Collations.fromCharset(name), name);
+    }
+  });
+
   test('fromCharset good charset', () => {
     assert.equal(Collations.fromCharset('utf8mb4').name, 'UTF8MB4_GENERAL_CI');
   });
