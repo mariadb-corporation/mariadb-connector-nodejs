@@ -39,6 +39,39 @@ describe.concurrent('transaction', () => {
     await conn.end();
   });
 
+  // The packet ending those commands is not the first one of the chunk received: the command must not remain
+  // the command in progress, commit() and rollback() then sending a query without any transaction.
+  test('no COMMIT nor ROLLBACK sent without transaction after a prepare or a multi-statements', async () => {
+    const queries = [];
+    const conn = await base.createConnection({
+      multipleStatements: true,
+      logger: { query: (msg) => queries.push(msg) }
+    });
+    try {
+      const prepare = await conn.prepare('SELECT ? AS a');
+      queries.length = 0;
+      await conn.commit();
+      await conn.rollback();
+      assert.deepEqual(queries, []);
+      prepare.close();
+
+      await conn.query('SELECT 1; DO 1');
+      queries.length = 0;
+      await conn.commit();
+      await conn.rollback();
+      assert.deepEqual(queries, []);
+
+      // still sent when there is a transaction
+      await conn.beginTransaction();
+      queries.length = 0;
+      await conn.commit();
+      assert.equal(queries.length, 1);
+      assert.include(queries[0], 'COMMIT');
+    } finally {
+      await conn.end();
+    }
+  });
+
   test('transaction rollback with callback', async () => {
     const conn = base.createCallbackConnection();
     await new Promise((resolve, reject) => {

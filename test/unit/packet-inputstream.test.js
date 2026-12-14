@@ -341,6 +341,108 @@ describe.concurrent('test PacketInputStream data', () => {
     assert.isNotNull(received);
   });
 
+  // The packets following the first one of a chunk are read by a loop of their own.
+  describe.concurrent('packets following another one in the same chunk', () => {
+    const newStream = (queue, onFatalError, onUnexpectedPacket = unexpectedPacket) =>
+      new PacketInputStream(
+        onUnexpectedPacket,
+        queue,
+        null,
+        Object.assign(new EventEmitter(), new ConnOptions(Conf.baseConfig)),
+        infoWithFatalError(onFatalError)
+      );
+    // command ending when receiving a packet beginning with this byte
+    const cmdEndingWith = (endByte, received) => {
+      const cmd = {
+        onPacketReceive: (packet) => {
+          received.push(Buffer.from(packet.buf.subarray(packet.pos, packet.end)));
+          if (packet.end > packet.pos && packet.buf[packet.pos] === endByte) cmd.onPacketReceive = null;
+        }
+      };
+      return cmd;
+    };
+
+    test('refuses an incomplete packet announcing more than maxAllowedPacket', () => {
+      const queue = new Queue();
+      const received = [];
+      queue.push(cmdEndingWith(0xfd, received));
+      let fatalErr = null;
+      const pis = newStream(queue, (err) => (fatalErr = err));
+      pis.maxAllowedPacket = 1000;
+      // a packet of 2 bytes, then a header announcing 2000 bytes, with its 3 first bytes
+      pis.onData(Buffer.from([2, 0, 0, 0, 1, 2, 0xd0, 0x07, 0x00, 0x01, 1, 2, 3]));
+      assert.equal(received.length, 1);
+      assert.isNotNull(fatalErr, 'refused without waiting for the next chunk');
+      assert.equal(fatalErr.errno, 45011); // ER_UNEXPECTED_PACKET
+      assert.include(fatalErr.message, 'Packet size 2000 exceeds maxAllowedPacket (1000)');
+      assert.isNull(pis.parts, 'nothing of the refused packet is buffered');
+    });
+
+    // An OK packet ending a multi-results or the last column of a prepare response begins like a row:
+    // the command it ends was still the current command, and still in the queue, until another packet came.
+    // commit() then considered a command to be in progress, sending a COMMIT without transaction.
+    test('a command ended by a packet that is not the first of a chunk does not remain current', () => {
+      const queue = new Queue();
+      const received = [];
+      const cmd = cmdEndingWith(0x00, received);
+      queue.push(cmd);
+      const pis = newStream(queue, (err) => assert.fail(err.message));
+      // 2 packets not ending the command, then the packet ending it, last of the chunk
+      pis.onData(Buffer.from([1, 0, 0, 0, 5, 2, 0, 0, 1, 6, 7, 3, 0, 0, 2, 0, 8, 9]));
+      assert.deepEqual(received, [Buffer.from([5]), Buffer.from([6, 7]), Buffer.from([0, 8, 9])]);
+      assert.isNull(cmd.onPacketReceive);
+      assert.isNull(pis._cmd, 'the ended command is not the current command anymore');
+      assert.equal(queue.length, 0, 'the ended command is not queued anymore');
+    });
+
+    test('packets following the one ending a command are for the next command', () => {
+      const queue = new Queue();
+      const received1 = [];
+      const received2 = [];
+      const cmd1 = cmdEndingWith(0x00, received1);
+      const cmd2 = cmdEndingWith(0x00, received2);
+      const notStarted = { onPacketReceive: undefined };
+      queue.push(cmd1);
+      queue.push(cmd2);
+      queue.push(notStarted);
+      const unexpected = [];
+      const pis = newStream(
+        queue,
+        (err) => assert.fail(err.message),
+        (packet) => unexpected.push(Buffer.from(packet.buf.subarray(packet.pos, packet.end)))
+      );
+      pis.onData(
+        Buffer.from([1, 0, 0, 0, 5, 1, 0, 0, 1, 0, 1, 0, 0, 0, 6, 2, 0, 0, 1, 7, 8, 1, 0, 0, 2, 0, 1, 0, 0, 0, 9])
+      );
+      assert.deepEqual(received1, [Buffer.from([5]), Buffer.from([0])]);
+      assert.deepEqual(received2, [Buffer.from([6]), Buffer.from([7, 8]), Buffer.from([0])]);
+      // last packet has no command to be given to: reported, the command not started yet being kept
+      assert.deepEqual(unexpected, [Buffer.from([9])]);
+      assert.equal(queue.length, 1);
+      assert.equal(queue.peek(), notStarted);
+    });
+
+    test('an empty packet is given to the command like any other', () => {
+      const queue = new Queue();
+      const received = [];
+      const cmd = cmdEndingWith(0x00, received);
+      queue.push(cmd);
+      const pis = newStream(queue, (err) => assert.fail(err.message));
+      // 1 byte, empty packet followed by a header beginning with 0xfe, then by one beginning with 0x02
+      pis.onData(
+        Buffer.from([1, 0, 0, 0, 5, 0, 0, 0, 1, 0xfe, 0, 0, 2, ...Buffer.alloc(0xfe, 7), 0, 0, 0, 3, 2, 0, 0, 4, 0, 1])
+      );
+      assert.equal(received.length, 5);
+      assert.deepEqual(received[0], Buffer.from([5]));
+      assert.equal(received[1].length, 0);
+      assert.equal(received[2].length, 0xfe);
+      assert.equal(received[3].length, 0);
+      assert.deepEqual(received[4], Buffer.from([0, 1]));
+      assert.isNull(pis._cmd);
+      assert.equal(queue.length, 0);
+    });
+  });
+
   // a command is only given its onPacketReceive when it starts, so a command queued behind a
   // big send has none at all. currentCmd() discarding it would lose its response for good: only
   // a command that ended, which sets onPacketReceive to null, may be dropped. Same bug and fix as
