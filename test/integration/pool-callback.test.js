@@ -99,6 +99,31 @@ describe.concurrent('Pool callback', () => {
     });
   });
 
+  test('pool execute gives rows and metadata whatever metaAsArray option', async () => {
+    const execute = (pool, sql, values) =>
+      new Promise((resolve, reject) =>
+        pool.execute(sql, values, (err, rows, meta) => (err ? reject(err) : resolve({ rows, meta })))
+      );
+    for (const poolOpts of [{}, { metaAsArray: true }]) {
+      const pool = createPoolCallback({ connectionLimit: 1, ...poolOpts });
+      try {
+        const sqlOpts = { sql: 'SELECT ? AS a', metaAsArray: true };
+        for (const sql of ['SELECT ? AS a', sqlOpts, { sql: 'SELECT ? AS a', metaAsArray: false }]) {
+          const res = await execute(pool, sql, [1]);
+          assert.deepEqual(res.rows, [{ a: 1 }]);
+          assert.equal(res.meta.length, 1);
+          assert.equal(res.meta[0].name(), 'a');
+        }
+        // options object of the caller is not changed
+        assert.deepEqual(sqlOpts, { sql: 'SELECT ? AS a', metaAsArray: true });
+        const res = await execute(pool, 'DO ?', [1]);
+        assert.equal(res.rows.affectedRows, 0);
+      } finally {
+        await new Promise((resolve) => pool.end(resolve));
+      }
+    }
+  });
+
   test('pool execute wrong param stack trace', async ({ skip }) => {
     if (isMaxscale(shareConn)) return skip();
     const pool = createPoolCallback({
