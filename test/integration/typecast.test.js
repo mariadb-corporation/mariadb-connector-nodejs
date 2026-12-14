@@ -361,4 +361,70 @@ describe.concurrent('TypeCast', () => {
     assert.deepEqual(rows, expected);
     await conn.end();
   }, 5000);
+
+  // column methods and default decoder are prepared once for a result-set: each value must be read from its own row
+  test('typeCast on many rows with NULL values', async function () {
+    const conn = await createConnection();
+    await conn.query('DROP TABLE IF EXISTS typeCastRows');
+    await conn.query('CREATE TABLE typeCastRows(id int, s varchar(20), n int, d decimal(10,2))');
+    const expected = [];
+    const values = [];
+    for (let i = 0; i < 200; i++) {
+      const row = {
+        id: i,
+        s: i % 3 === 0 ? null : 'val' + i,
+        n: i % 4 === 0 ? null : i * 10,
+        d: i % 5 === 0 ? null : (i + 0.25).toFixed(2)
+      };
+      expected.push(row);
+      values.push([row.id, row.s, row.n, row.d]);
+    }
+    await conn.batch('INSERT INTO typeCastRows VALUES (?, ?, ?, ?)', values);
+    const sql = 'SELECT * FROM typeCastRows ORDER BY id';
+
+    // default decoder for each value
+    const useNext = (column, next) => next();
+    assert.deepEqual(await conn.query({ sql, typeCast: useNext }), expected);
+    assert.deepEqual(await conn.execute({ sql, typeCast: useNext }), expected);
+    assert.deepEqual(await conn.query({ sql, typeCast: useNext, rowsAsArray: true }), values);
+    assert.deepEqual(await conn.execute({ sql, typeCast: useNext, rowsAsArray: true }), values);
+
+    // column methods
+    const useMethods = (column, next) => {
+      switch (column.name()) {
+        case 'id':
+          return column.int();
+        case 's':
+          return column.string();
+        case 'n': {
+          const val = column.int();
+          return val === null ? 'none' : val + 1;
+        }
+        default:
+          return column.decimal();
+      }
+    };
+    const expectedMethods = expected.map((row) => ({ ...row, n: row.n === null ? 'none' : row.n + 1 }));
+    assert.deepEqual(await conn.query({ sql, typeCast: useMethods }), expectedMethods);
+    assert.deepEqual(await conn.execute({ sql, typeCast: useMethods }), expectedMethods);
+
+    // same prepared statement, whose columns are kept, with another typeCast for each execution
+    const prepared = await conn.prepare(sql);
+    assert.deepEqual(await prepared.execute([], { typeCast: useMethods }), expectedMethods);
+    assert.deepEqual(await prepared.execute([], { typeCast: useNext }), expected);
+    assert.deepEqual(await prepared.execute([]), expected);
+    assert.deepEqual(await prepared.execute([], { typeCast: useMethods }), expectedMethods);
+    prepared.close();
+
+    // many result-sets
+    const multi = await createConnection({ multipleStatements: true, typeCast: useMethods });
+    const res = await multi.query(`${sql}; SELECT 'a' s, 5 n; ${sql}`);
+    assert.deepEqual(res[0], expectedMethods);
+    assert.deepEqual(res[1], [{ s: 'a', n: 6 }]);
+    assert.deepEqual(res[2], expectedMethods);
+    await multi.end();
+
+    await conn.query('DROP TABLE typeCastRows');
+    await conn.end();
+  }, 10000);
 });
