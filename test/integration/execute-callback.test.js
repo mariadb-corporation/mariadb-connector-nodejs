@@ -35,6 +35,30 @@ describe.concurrent('prepare and execute callback', () => {
     });
   });
 
+  test('query and execute do not change the options object of the caller', async () => {
+    const conn = createCallbackConnection();
+    const call = (fct) =>
+      new Promise((resolve, reject) => fct((err, rows, meta) => (err ? reject(err) : resolve([rows, meta]))));
+    try {
+      await new Promise((resolve, reject) => conn.connect((err) => (err ? reject(err) : resolve())));
+      const queryOpts = { sql: 'SELECT ? AS a' };
+      const executeOpts = { sql: 'SELECT ? AS a', metaAsArray: false };
+      for (let i = 0; i < 2; i++) {
+        let [rows, meta] = await call((cb) => conn.query(queryOpts, [1], cb));
+        assert.deepEqual(rows, [{ a: 1 }]);
+        assert.equal(meta.length, 1);
+        assert.deepEqual(queryOpts, { sql: 'SELECT ? AS a' });
+
+        [rows, meta] = await call((cb) => conn.execute(executeOpts, [1], cb));
+        assert.deepEqual(rows, [{ a: 1 }]);
+        assert.equal(meta.length, 1);
+        assert.deepEqual(executeOpts, { sql: 'SELECT ? AS a', metaAsArray: false });
+      }
+    } finally {
+      await new Promise((resolve) => conn.end(resolve));
+    }
+  });
+
   test('execute callback stack trace', async () => {
     const conn = createCallbackConnection({ trace: true });
     await new Promise((resolve, reject) => {
