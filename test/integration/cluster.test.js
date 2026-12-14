@@ -176,6 +176,37 @@ describe.sequential('cluster', function () {
       }
     });
 
+    // nodes matching a pattern are cached by the string of the pattern, kept for each RegExp object
+    test('same RegExp object, string and no pattern, before and after removing a node', async () => {
+      const cluster = get3NodeCluster({ defaultSelector: 'ORDER' });
+      const nodeOf = async (pattern) => {
+        const conn = pattern === undefined ? await cluster.getConnection() : await cluster.getConnection(pattern);
+        const rows = await conn.query('SELECT @node as node');
+        await conn.release();
+        return rows[0].node;
+      };
+      try {
+        const pattern = /^node[12]$/;
+        for (let i = 0; i < 3; i++) {
+          assert.equal(await nodeOf(pattern), 'node1');
+          assert.equal(await nodeOf(/^node[12]$/), 'node1');
+          assert.equal(await nodeOf('node[12]'), 'node1');
+          assert.equal(await nodeOf(), 'node1');
+          assert.equal(await nodeOf(/^node3/), 'node3');
+        }
+        cluster.remove('node1');
+        for (let i = 0; i < 3; i++) {
+          assert.equal(await nodeOf(pattern), 'node2');
+          assert.equal(await nodeOf(/^node[12]$/), 'node2');
+          assert.equal(await nodeOf('node[12]'), 'node2');
+          assert.equal(await nodeOf(), 'node2');
+          assert.equal(await nodeOf(/^node3/), 'node3');
+        }
+      } finally {
+        await cluster.end();
+      }
+    });
+
     test('remove/add nodes during use', async () => {
       const cluster = get3NodeCluster();
       try {
