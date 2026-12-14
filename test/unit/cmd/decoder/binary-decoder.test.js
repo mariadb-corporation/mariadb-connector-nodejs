@@ -179,3 +179,48 @@ describe.concurrent('binary-decoder DECIMAL without scale', () => {
     for (const val of [...safe, ...notSafe]) assert.strictEqual(decode({ decimalAsNumber: false }, val), val, val);
   });
 });
+
+describe.concurrent('binary-decoder DECIMAL decoder selection', () => {
+  const column = (scale) => ({ columnType: FieldType.NEWDECIMAL, scale, signed: () => true });
+  const decode = (decoder, opts, val) => {
+    const data = Buffer.concat([Buffer.from([0, val.length]), Buffer.from(val)]);
+    return decoder(new Packet().update(data, 1, data.length), opts, () => assert.fail('no error expected'), 0, 0);
+  };
+
+  test('string decoder is selected once when value is not asked as a number', () => {
+    for (const scale of [0, 2]) {
+      const stringDecoder = parser(column(scale), { decimalAsNumber: false });
+      // default options
+      assert.strictEqual(parser(column(scale), {}), stringDecoder);
+      assert.strictEqual(
+        parser(column(scale), { decimalAsNumber: undefined, supportBigNumbers: false }),
+        stringDecoder
+      );
+      // decimalAsNumber: false has priority over supportBigNumbers
+      assert.strictEqual(parser(column(scale), { decimalAsNumber: false, supportBigNumbers: true }), stringDecoder);
+      // asked as a number
+      assert.notStrictEqual(parser(column(scale), { decimalAsNumber: true }), stringDecoder);
+      assert.notStrictEqual(parser(column(scale), { supportBigNumbers: true }), stringDecoder);
+    }
+  });
+
+  test('value according to the options', () => {
+    for (const [scale, val] of [
+      [0, '1234'],
+      [2, '12.34']
+    ]) {
+      const col = column(scale);
+      assert.strictEqual(decode(parser(col, {}), {}, val), val);
+      for (const opts of [{ decimalAsNumber: true }, { supportBigNumbers: true }]) {
+        assert.strictEqual(decode(parser(col, opts), opts, val), Number(val));
+      }
+      const strings = { supportBigNumbers: true, bigNumberStrings: true };
+      assert.strictEqual(decode(parser(col, strings), strings, val), val);
+    }
+    // not a safe integer
+    const big = '123456789012345678901234567890';
+    const bigOpts = { supportBigNumbers: true };
+    assert.strictEqual(decode(parser(column(0), bigOpts), bigOpts, big), big);
+    assert.strictEqual(decode(parser(column(2), bigOpts), bigOpts, big + '.00'), big + '.00');
+  });
+});
