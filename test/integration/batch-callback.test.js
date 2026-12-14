@@ -1117,6 +1117,28 @@ describe.sequential(
         });
       });
 
+      test('batch with empty array values', async ({ skip }) => {
+        if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
+        const conn = base.createCallbackConnection({ compress: useCompression, bulk: false });
+        await new Promise((resolve, reject) => {
+          let callbackCalls = 0;
+          let batchErr = null;
+          // table doesn't exist: an error would mean the command has been sent to the server
+          conn.batch('INSERT INTO `empty_array_value_cb` values (?)', [], (err) => {
+            callbackCalls++;
+            if (err) batchErr = err;
+          });
+          conn.query('SELECT 1', (err) => {
+            conn.end(() => {
+              if (err) return reject(err);
+              if (batchErr) return reject(batchErr);
+              if (callbackCalls !== 1) return reject(new Error('callback called ' + callbackCalls + ' times'));
+              resolve();
+            });
+          });
+        });
+      });
+
       test('batch with erroneous parameter', async ({ skip }) => {
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         const conn = base.createCallbackConnection({ compress: useCompression, bulk: true });

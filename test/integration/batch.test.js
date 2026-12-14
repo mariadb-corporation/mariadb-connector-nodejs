@@ -1640,9 +1640,14 @@ describe.sequential(
         await conn.query(
           'CREATE TEMPORARY TABLE empty_array_value(id int not null primary key auto_increment, id2 int)'
         );
+        const prepareCount = async () =>
+          Number((await conn.query("SHOW SESSION STATUS LIKE 'Com_stmt_prepare'"))[0].Value);
+        const initialPrepareCount = await prepareCount();
         await conn.batch('INSERT INTO `empty_array_value`(id2) values (?)', []);
         const res = await conn.query('select * from `empty_array_value`');
         assert.deepEqual(res, []);
+        // nothing must be sent to the server
+        assert.equal(await prepareCount(), initialPrepareCount);
         await conn.end();
       });
 
@@ -1832,9 +1837,14 @@ describe.sequential(
           await conn.query(
             'CREATE TEMPORARY TABLE empty_array_value(id int not null primary key auto_increment, id2 int)'
           );
+          const prepareCount = async () =>
+            Number((await conn.query("SHOW SESSION STATUS LIKE 'Com_stmt_prepare'"))[0].Value);
+          const initialPrepareCount = await prepareCount();
           await conn.batch('INSERT INTO `empty_array_value`(id2) values (?)', []);
           const res = await conn.query('select * from `empty_array_value`');
           assert.deepEqual(res, []);
+          // nothing must be sent to the server
+          assert.equal(await prepareCount(), initialPrepareCount);
           await conn.end();
         });
 
