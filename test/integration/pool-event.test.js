@@ -34,6 +34,37 @@ describe.concurrent('Pool event', () => {
     await pool.end();
   });
 
+  // acquire, release and enqueue events are forwarded from the first listener set only
+  test('pool events with listeners set after some use, each called once', async () => {
+    const pool = base.createPool({ connectionLimit: 1 });
+    try {
+      await pool.query('SELECT 1');
+      const counts = { acquire1: 0, acquire2: 0, acquireOnce: 0, release: 0, enqueue: 0 };
+      pool.on('acquire', () => counts.acquire1++);
+      pool.on('acquire', () => counts.acquire2++);
+      pool.once('acquire', () => counts.acquireOnce++);
+      pool.prependListener('release', () => counts.release++);
+      pool.on('enqueue', () => counts.enqueue++);
+
+      await pool.query('SELECT 1');
+      assert.deepEqual(counts, { acquire1: 1, acquire2: 1, acquireOnce: 1, release: 1, enqueue: 0 });
+
+      const conn = await pool.getConnection();
+      assert.deepEqual(counts, { acquire1: 2, acquire2: 2, acquireOnce: 1, release: 1, enqueue: 0 });
+      // the only connection is used: this request waits
+      const waiting = pool.query('SELECT 2');
+      await conn.release();
+      await waiting;
+      assert.deepEqual(counts, { acquire1: 3, acquire2: 3, acquireOnce: 1, release: 3, enqueue: 1 });
+
+      pool.removeAllListeners('acquire');
+      await pool.query('SELECT 1');
+      assert.deepEqual(counts, { acquire1: 3, acquire2: 3, acquireOnce: 1, release: 4, enqueue: 1 });
+    } finally {
+      await pool.end();
+    }
+  });
+
   test('pool connection event provides promise-wrapped connection', async () => {
     const pool = base.createPool({ connectionLimit: 1, minimumIdle: 1 });
     await new Promise((resolve, reject) => {
