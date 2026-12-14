@@ -1015,6 +1015,18 @@ describe.concurrent('connection', () => {
     });
   });
 
+  test('charset and collation options', async () => {
+    // collation is the one asked, and not the default collation of the charset
+    const conn = await createConnection({ charset: 'utf8mb4', collation: 'UTF8MB4_BIN' });
+    try {
+      const res = await conn.query('SELECT @@COLLATION_CONNECTION as c, @@character_set_client as cs');
+      assert.equal(res[0].c, 'utf8mb4_bin');
+      assert.equal(res[0].cs, 'utf8mb4');
+    } finally {
+      await conn.end();
+    }
+  });
+
   test('collation index > 255', async ({ skip }) => {
     if (isMaxscale(shareConn)) return skip();
     if (!shareConn.info.isMariaDB()) return skip(); // requires mariadb 10.2+

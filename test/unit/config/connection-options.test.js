@@ -26,6 +26,35 @@ describe.concurrent('test connection options', () => {
     assert.equal(opt.collation.name, 'UTF8MB4_GENERAL_CI');
   });
 
+  test('charset and collation options', () => {
+    // collation is the one asked, and not the default collation of the charset
+    let opt = new ConnOptions({ charset: 'utf8mb4', collation: 'utf8mb4_unicode_ci' });
+    assert.equal(opt.collation.name, 'UTF8MB4_UNICODE_CI');
+    assert.equal(opt.collation.index, 224);
+
+    opt = new ConnOptions({ charset: 'latin1', collation: 'LATIN1_BIN' });
+    assert.equal(opt.collation.name, 'LATIN1_BIN');
+
+    // a collation name that exists for several charsets: the one of the charset
+    opt = new ConnOptions({ charset: 'utf8mb4', collation: 'UCA1400_AI_CI' });
+    assert.equal(opt.collation.name, 'UCA1400_AI_CI');
+    assert.equal(opt.collation.charset, 'utf8');
+    assert.equal(opt.collation.maxLength, 4);
+    const utf8mb4Index = opt.collation.index;
+
+    opt = new ConnOptions({ charset: 'utf8mb3', collation: 'UCA1400_AI_CI' });
+    assert.equal(opt.collation.name, 'UCA1400_AI_CI');
+    assert.equal(opt.collation.maxLength, 3);
+    assert.notEqual(opt.collation.index, utf8mb4Index);
+
+    // collation of another charset
+    assert.throws(
+      () => new ConnOptions({ charset: 'utf8mb4', collation: 'LATIN1_BIN' }),
+      RangeError,
+      "Unknown collation 'LATIN1_BIN' with charset 'utf8mb4'"
+    );
+  });
+
   test('permitLocalInfile/pipelining combination ', () => {
     let opt = new ConnOptions();
     assert.isFalse(opt.permitLocalInfile);
@@ -202,6 +231,40 @@ describe.concurrent('test connection options', () => {
         port: 3307,
         user: 'root'
       });
+    });
+
+    test('option with a name of one character', () => {
+      const result = ConnOptions.parse('mariadb://root:pass@localhost:3307/db?a=1&metaAsArray=false');
+      assert.deepEqual(result, {
+        a: '1',
+        database: 'db',
+        host: 'localhost',
+        metaAsArray: false,
+        password: 'pass',
+        port: 3307,
+        user: 'root'
+      });
+    });
+
+    test('entries without name or without value are not options', () => {
+      const expected = {
+        database: 'db',
+        host: 'localhost',
+        metaAsArray: false,
+        password: 'pass',
+        port: 3307,
+        user: 'root'
+      };
+      // no '=': was set as value of an option named ''
+      assert.deepEqual(ConnOptions.parse('mariadb://root:pass@localhost:3307/db?ssl&metaAsArray=false'), expected);
+      // no name
+      assert.deepEqual(ConnOptions.parse('mariadb://root:pass@localhost:3307/db?=foo&metaAsArray=false'), expected);
+      // empty entries
+      assert.deepEqual(ConnOptions.parse('mariadb://root:pass@localhost:3307/db?&&metaAsArray=false&'), expected);
+      // name without value keeps the option undefined
+      const result = ConnOptions.parse('mariadb://root:pass@localhost:3307/db?dateStrings=&metaAsArray=false');
+      assert.isUndefined(result.dateStrings);
+      assert.equal(result.metaAsArray, false);
     });
 
     test('unknown option', () => {
