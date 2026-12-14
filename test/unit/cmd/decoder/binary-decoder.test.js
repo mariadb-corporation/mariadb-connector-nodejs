@@ -119,3 +119,63 @@ describe.concurrent('binary-decoder BIGINT as number', () => {
     });
   }
 });
+
+// DECIMAL without scale is sent as a string, with its length.
+describe.concurrent('binary-decoder DECIMAL without scale', () => {
+  const safe = ['0', '1', '-1', '123456789012345', '9007199254740991', '-9007199254740991'];
+  const notSafe = ['9007199254740992', '-9007199254740992', '9007199254740993', '123456789012345678901234567890'];
+
+  // a row with one column: null bitmap, then the length of the value and the value
+  const decode = (opts, val) => {
+    const data = val === null ? Buffer.from([0b100]) : Buffer.concat([Buffer.from([0, val.length]), Buffer.from(val)]);
+    const packet = new Packet().update(data, 1, data.length);
+    const errors = [];
+    const throwUnexpectedError = (msg, fatal, info, sqlState, errno) => {
+      errors.push({ msg, sqlState, errno });
+      return errors;
+    };
+    const decoder = parser({ columnType: FieldType.NEWDECIMAL, scale: 0, signed: () => true }, opts);
+    const res = decoder(packet, opts, throwUnexpectedError, 0, 0);
+    assert.equal(packet.pos, data.length, `position for ${val}`);
+    return res === errors ? errors[0] : res;
+  };
+
+  test('decimalAsNumber', () => {
+    for (const val of [...safe, ...notSafe]) {
+      assert.strictEqual(decode({ decimalAsNumber: true }, val), Number(val), val);
+    }
+    assert.isNull(decode({ decimalAsNumber: true }, null));
+  });
+
+  test('decimalAsNumber and checkNumberRange', () => {
+    const opts = { decimalAsNumber: true, checkNumberRange: true };
+    for (const val of safe) assert.strictEqual(decode(opts, val), Number(val), val);
+    for (const val of notSafe) {
+      const res = decode(opts, val);
+      assert.equal(res.errno, Errors.client.ER_PARSING_PRECISION, val);
+      assert.equal(res.sqlState, '42000');
+      assert.equal(res.msg, `value ${val} can't safely be converted to number`);
+    }
+  });
+
+  test('supportBigNumbers', () => {
+    for (const val of safe) assert.strictEqual(decode({ supportBigNumbers: true }, val), Number(val), val);
+    for (const val of notSafe) assert.strictEqual(decode({ supportBigNumbers: true }, val), val, val);
+  });
+
+  test('supportBigNumbers and bigNumberStrings', () => {
+    const opts = { supportBigNumbers: true, bigNumberStrings: true };
+    for (const val of [...safe, ...notSafe]) assert.strictEqual(decode(opts, val), val, val);
+  });
+
+  test('decimalAsNumber, checkNumberRange and supportBigNumbers', () => {
+    const opts = { decimalAsNumber: true, checkNumberRange: true, supportBigNumbers: true };
+    for (const val of safe) assert.strictEqual(decode(opts, val), Number(val), val);
+    for (const val of notSafe) assert.equal(decode(opts, val).errno, Errors.client.ER_PARSING_PRECISION, val);
+  });
+
+  test('string when no option', () => {
+    for (const val of [...safe, ...notSafe]) assert.strictEqual(decode({}, val), val, val);
+    for (const val of [...safe, ...notSafe]) assert.strictEqual(decode({ decimalAsNumber: false }, val), val, val);
+  });
+});
