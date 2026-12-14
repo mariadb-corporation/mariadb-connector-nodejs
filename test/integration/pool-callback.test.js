@@ -110,7 +110,9 @@ describe.concurrent('Pool callback', () => {
         const sqlOpts = { sql: 'SELECT ? AS a', metaAsArray: true };
         for (const sql of ['SELECT ? AS a', sqlOpts, { sql: 'SELECT ? AS a', metaAsArray: false }]) {
           const res = await execute(pool, sql, [1]);
-          assert.deepEqual(res.rows, [{ a: 1 }]);
+          // (MySQL returns a BIGINT, then a BigInt, where MariaDB returns an INT)
+          assert.equal(res.rows.length, 1);
+          assert.equal(Number(res.rows[0].a), 1);
           assert.equal(res.meta.length, 1);
           assert.equal(res.meta[0].name(), 'a');
         }

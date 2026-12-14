@@ -44,13 +44,16 @@ describe.concurrent('prepare and execute callback', () => {
       const queryOpts = { sql: 'SELECT ? AS a' };
       const executeOpts = { sql: 'SELECT ? AS a', metaAsArray: false };
       for (let i = 0; i < 2; i++) {
+        // (MySQL returns a BIGINT, then a BigInt, where MariaDB returns an INT)
         let [rows, meta] = await call((cb) => conn.query(queryOpts, [1], cb));
-        assert.deepEqual(rows, [{ a: 1 }]);
+        assert.equal(rows.length, 1);
+        assert.equal(Number(rows[0].a), 1);
         assert.equal(meta.length, 1);
         assert.deepEqual(queryOpts, { sql: 'SELECT ? AS a' });
 
         [rows, meta] = await call((cb) => conn.execute(executeOpts, [1], cb));
-        assert.deepEqual(rows, [{ a: 1 }]);
+        assert.equal(rows.length, 1);
+        assert.equal(Number(rows[0].a), 1);
         assert.equal(meta.length, 1);
         assert.deepEqual(executeOpts, { sql: 'SELECT ? AS a', metaAsArray: false });
       }
