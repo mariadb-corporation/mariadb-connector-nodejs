@@ -951,6 +951,18 @@ describe.sequential('cluster', function () {
       });
     });
 
+    test('pattern without matching node calls the callback once', async () => {
+      const cluster = get3NodeCallbackCluster();
+      const errors = [];
+      cluster.getConnection(/^node[56]/, (err, conn) => {
+        errors.push(err);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => cluster.end(resolve));
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].message, "No node found for pattern '/^node[56]/'");
+    });
+
     test('select good pool', async () => {
       const cluster = get3NodeCallbackCluster();
 
