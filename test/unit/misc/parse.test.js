@@ -212,6 +212,59 @@ describe.concurrent('parse', () => {
       });
     });
 
+    test('placeholder name ending the query, for each kind of character of a name', () => {
+      for (const name of ['a', 'Z', '9', 'a_', 'a-', 'aZ09-_']) {
+        const sql = 'select :' + name;
+        const res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { [name]: name + 'Val' }, () => sql);
+        assert.deepEqual(res, { paramPositions: [7, sql.length], values: [name + 'Val'] }, sql);
+      }
+      // a name ends at the first character that is not part of a name
+      for (const end of [' ', ',', ')', '.', '@', '[', '`', '{', '/', ':', 'é']) {
+        const sql = 'select :aZ09-_' + end;
+        const res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { 'aZ09-_': 1 }, () => sql);
+        assert.deepEqual(res, { paramPositions: [7, 14], values: [1] }, sql);
+      }
+    });
+
+    test('question mark takes the first value not used yet', () => {
+      const split = (sql, values) => Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, values, () => sql);
+      const values = { id1: 1, id2: 2, id3: 3, id4: 4 };
+      // names used before a question mark are skipped
+      assert.deepEqual(split('select :id1, ?, ?', values).values, [1, 2, 3]);
+      assert.deepEqual(split('select :id2, ?, :id1, ?', values).values, [2, 1, 1, 3]);
+      // names used after a question mark are skipped by the next ones
+      assert.deepEqual(split('select ?, :id2, :id3, ?', values).values, [1, 2, 3, 4]);
+      // a value taken by a question mark can still be used by its name
+      assert.deepEqual(split('select ?, :id1, ?', values).values, [1, 1, 2]);
+      // a name can be used many times
+      assert.deepEqual(split('select :id1, :id1, ?', values).values, [1, 1, 2]);
+      // more question marks than values
+      assert.deepEqual(split('select ?, ?, ?', { id1: 1, id2: 2 }).values, [1, 2, undefined]);
+      assert.deepEqual(split('select :id1, ?', { id1: 1 }).values, [1, undefined]);
+      assert.deepEqual(split('select ?', null).values, [undefined]);
+      // values keep the order of the keys of the object: integer keys first, then the other ones as set
+      assert.deepEqual(split('select ?, ?, ?', { b: 'b', 2: 'two', a: 'a', 1: 'one' }).values, ['one', 'two', 'b']);
+      assert.deepEqual(split('select ?, ?', ['x', 'y']).values, ['x', 'y']);
+      // name of a property of Object.prototype
+      assert.deepEqual(split('select :toString, ?', { toString: 't', a: 'a' }).values, ['t', 'a']);
+
+      const names = Array.from({ length: 500 }, (_, i) => 'param' + i);
+      const manyValues = Object.fromEntries(names.map((name, i) => [name, i]));
+      const res = split('select ' + names.map((name, i) => (i % 3 === 0 ? ':' + name : '?')).join(','), manyValues);
+      const expected = [];
+      let next = 0;
+      for (let i = 0; i < 500; i++) {
+        if (i % 3 === 0) {
+          expected.push(i);
+        } else {
+          // first value neither taken by a previous question mark nor used by its name before
+          while (next % 3 === 0 && next <= i) next++;
+          expected.push(next++);
+        }
+      }
+      assert.deepEqual(res.values, expected);
+    });
+
     test('NO_BACKSLASH_ESCAPES: named placeholder after a literal ending with a backslash', () => {
       const sql = "select 'C:\\' as a, ':id1' as b, :id2 as c";
       assert.deepEqual(Parse.searchPlaceholder(sql, true), {
