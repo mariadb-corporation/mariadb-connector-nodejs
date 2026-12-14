@@ -53,9 +53,9 @@ One block is printed per benchmark file. Example:
 ##  select 1 int + char(32)
 
 select 1 int + char(32)
-          mariadb : 36,366.2 ops/s ± 0.1%  (  +57.1% )
-            mysql : 23,142.6 ops/s ± 0.1%
-           mysql2 : 22,659.9 ops/s ± 0.1%  (   -2.1% )
+          mariadb :   42,447 ops/s ± 0.1%  ( +107.4% )
+            mysql : 20,467.7 ops/s ± 0.1%
+           mysql2 : 27,063.6 ops/s ± 0.1%  (  +32.2% )
 ```
 
 The leading number is throughput (operations per second, higher is better). `± x%`

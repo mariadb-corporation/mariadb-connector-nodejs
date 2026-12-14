@@ -84,20 +84,20 @@ See the [Benchmarks](./documentation/benchmarks.md) page for the full list of re
 
 ```
 select 100 int
-          mariadb : 13,654.2 ops/s ± 0.2%  (   +167% )
-            mysql :  5,113.2 ops/s ± 0.2%
-           mysql2 : 10,090.6 ops/s ± 0.2%  (  +97.3% )
+          mariadb :   14,862 ops/s ± 0.1%  ( +169.3% )
+            mysql :  5,518.3 ops/s ± 0.2%
+           mysql2 : 11,141.3 ops/s ± 0.1%  ( +101.9% )
 ```
-![select 100 int benchmark results](https://quickchart.io/chart/render/zm-ef74089a-be91-49f1-b5a0-5b9ac5752435?data1=5113&data2=10091&data3=13654)
+![select 100 int benchmark results](https://quickchart.io/chart/render/zm-ef74089a-be91-49f1-b5a0-5b9ac5752435?data1=5518&data2=11141&data3=14862)
 
 #### execute
 
 ```
 select 100 int - BINARY
-          mariadb : 17,182.1 ops/s ± 0.2%  (  +43.5% )
-           mysql2 : 11,969.7 ops/s ± 0.1%
+          mariadb : 19,293.5 ops/s ± 0.1%  (  +59.2% )
+           mysql2 : 12,122.5 ops/s ± 0.2%
 ```
-![select 100 int - BINARY benchmark results](https://quickchart.io/chart/render/zm-36b213f4-8efe-4943-8f94-82edf94fce83?data1=11970&data2=17182)
+![select 100 int - BINARY benchmark results](https://quickchart.io/chart/render/zm-36b213f4-8efe-4943-8f94-82edf94fce83?data1=12122&data2=19293)
 
 
 ## Quick Start

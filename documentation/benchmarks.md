@@ -56,102 +56,102 @@ benchmark on your own setup for numbers that mean something to you.
 Packages compared:
 
 * [**mysql**](https://www.npmjs.com/package/mysql) (via `promise-mysql` 5.2.0)
-* [**mysql2**](https://www.npmjs.com/package/mysql2) 3.24.5
+* [**mysql2**](https://www.npmjs.com/package/mysql2) 3.26.6
 * [**mariadb**](https://www.npmjs.com/package/mariadb) (this connector)
 
 ```
 ##  do 1
 do 1
-          mariadb :   58,302 ops/s ± 0.1%  ( +137.2% )
-            mysql : 24,575.8 ops/s ± 0.1%
-           mysql2 : 34,534.9 ops/s ± 0.1%  (  +40.5% )
+          mariadb :   61,568 ops/s ± 0.1%  ( +149.9% )
+            mysql : 24,639.9 ops/s ± 0.1%
+           mysql2 : 33,686.3 ops/s ± 0.1%  (  +36.7% )
 
 ##  do 1000 parameter
 do 1000 parameter
-          mariadb :  6,025.5 ops/s ± 0.2%  (  +35.3% )
-            mysql :    4,455 ops/s ± 0.2%
-           mysql2 :  5,619.9 ops/s ± 0.2%  (  +26.1% )
+          mariadb :  6,843.5 ops/s ± 0.2%  (    +39% )
+            mysql :  4,924.9 ops/s ± 0.2%
+           mysql2 :  5,748.2 ops/s ± 0.2%  (  +16.7% )
 
 ##  do random number with pool
 do <random number> with pool
-          mariadb : 48,896.6 ops/s ± 0.1%  ( +273.7% )
-            mysql : 13,085.4 ops/s ± 0.1%
-           mysql2 : 27,855.6 ops/s ± 0.1%  ( +112.9% )
+          mariadb : 55,446.5 ops/s ± 0.1%  ( +318.1% )
+            mysql : 13,261.3 ops/s ± 0.1%
+           mysql2 : 30,424.3 ops/s ± 0.1%  ( +129.4% )
 
 ##  insert 10 VARCHAR(100)
 insert 10 VARCHAR(100)
-          mariadb : 20,274.2 ops/s ± 0.1%  (  +54.5% )
-            mysql : 13,120.6 ops/s ± 0.2%
-           mysql2 : 15,818.7 ops/s ± 0.2%  (  +20.6% )
+          mariadb : 22,519.8 ops/s ± 0.1%  (  +74.2% )
+            mysql : 12,927.1 ops/s ± 0.2%
+           mysql2 : 16,403.6 ops/s ± 0.1%  (  +26.9% )
 
 ##  100 * insert CHAR(100) using batch (for mariadb) or loop for other driver (batch doesn't exist)
 100 * insert CHAR(100) using batch (for mariadb) or loop for other driver (batch doesn't exist)
-          mariadb :  8,824.7 ops/s ± 0.2%  ( +3,332.9% )
-            mysql :    257.1 ops/s ± 0.8%
-           mysql2 :    313.4 ops/s ± 0.4%  (  +21.9% )
+          mariadb : 10,399.6 ops/s ± 0.1%  ( +3,789.3% )
+            mysql :    267.4 ops/s ± 0.7%
+           mysql2 :    308.8 ops/s ± 0.7%  (  +15.5% )
 
 ##  insert 10 Dates
 insert 10 Dates
-          mariadb : 22,591.2 ops/s ± 0.2%  (  +59.6% )
-            mysql : 14,150.4 ops/s ± 0.2%
-           mysql2 : 17,496.1 ops/s ± 0.2%  (  +23.6% )
+          mariadb : 27,814.5 ops/s ± 0.1%  (  +89.8% )
+            mysql : 14,653.6 ops/s ± 0.2%
+           mysql2 : 17,547.3 ops/s ± 0.2%  (  +19.7% )
 
 ##  3 * insert 100 characters pipelining
 3 * insert 100 characters pipelining
-          mariadb : 21,514.5 ops/s ± 0.1%  ( +160.4% )
-            mysql :  8,263.5 ops/s ± 0.2%
-           mysql2 : 10,362.8 ops/s ± 0.2%  (  +25.4% )
+          mariadb : 22,308.5 ops/s ± 0.1%  ( +159.1% )
+            mysql :  8,608.8 ops/s ± 0.2%
+           mysql2 :  9,853.6 ops/s ± 0.2%  (  +14.5% )
 
 ##  select 1000 rows of CHAR(32)
 select 1000 rows of CHAR(32)
-          mariadb :  4,525.7 ops/s ± 0.3%  ( +181.7% )
-            mysql :  1,606.5 ops/s ± 0.3%
-           mysql2 :  4,092.4 ops/s ± 0.2%  ( +154.7% )
+          mariadb :  4,202.9 ops/s ± 0.5%  ( +159.9% )
+            mysql :  1,617.3 ops/s ± 0.5%
+           mysql2 :  3,837.6 ops/s ± 0.3%  ( +137.3% )
 
 ##  select 1000 rows of CHAR(32) - BINARY
 select 1000 rows of CHAR(32) - BINARY
-          mariadb :    4,553 ops/s ± 0.3%  (  +13.2% )
-           mysql2 :  4,020.6 ops/s ± 0.3%
+          mariadb :  4,374.9 ops/s ± 0.3%  (  +20.9% )
+           mysql2 :  3,619.9 ops/s ± 0.3%
 
 ##  select 100 int
 select 100 int
-          mariadb : 13,654.2 ops/s ± 0.2%  (   +167% )
-            mysql :  5,113.2 ops/s ± 0.2%
-           mysql2 : 10,090.6 ops/s ± 0.2%  (  +97.3% )
+          mariadb :   14,862 ops/s ± 0.1%  ( +169.3% )
+            mysql :  5,518.3 ops/s ± 0.2%
+           mysql2 : 11,141.3 ops/s ± 0.1%  ( +101.9% )
 
 ##  select 100 int - BINARY
 select 100 int - BINARY
-          mariadb : 17,182.1 ops/s ± 0.2%  (  +43.5% )
-           mysql2 : 11,969.7 ops/s ± 0.1%
+          mariadb : 19,293.5 ops/s ± 0.1%  (  +59.2% )
+           mysql2 : 12,122.5 ops/s ± 0.2%
 
 ##  select 100 int no cache - BINARY
 select 100 int no cache - BINARY
-          mariadb : 10,011.9 ops/s ± 0.2%  (  +64.2% )
-           mysql2 :  6,096.9 ops/s ± 0.3%
+          mariadb : 10,298.5 ops/s ± 0.2%  (  +75.3% )
+           mysql2 :  5,876.3 ops/s ± 0.2%
 
 ##  select 1 int + char(32)
 select 1 int + char(32)
-          mariadb : 40,407.8 ops/s ± 0.1%  ( +132.3% )
-            mysql : 17,393.4 ops/s ± 0.2%
-           mysql2 : 26,185.3 ops/s ± 0.1%  (  +50.5% )
+          mariadb :   42,447 ops/s ± 0.1%  ( +107.4% )
+            mysql : 20,467.7 ops/s ± 0.1%
+           mysql2 : 27,063.6 ops/s ± 0.1%  (  +32.2% )
 
 ##  select 1 int + char(32) with pool
 select 1 int + char(32) with pool
-          mariadb : 35,591.9 ops/s ± 0.1%  ( +232.9% )
-            mysql : 10,692.5 ops/s ± 0.2%
-           mysql2 : 23,806.7 ops/s ± 0.1%  ( +122.6% )
+          mariadb : 40,009.9 ops/s ± 0.1%  ( +238.1% )
+            mysql : 11,834.4 ops/s ± 0.1%
+           mysql2 : 25,100.9 ops/s ± 0.1%  ( +112.1% )
 
 ##  select 1 random int + char(32)
 select 1 random int + char(32)
-          mariadb : 37,846.6 ops/s ± 0.1%  ( +124.4% )
-            mysql : 16,863.7 ops/s ± 0.2%
-           mysql2 : 14,090.4 ops/s ± 0.2%  (  -16.4% )
+          mariadb : 40,956.6 ops/s ± 0.1%  (   +113% )
+            mysql : 19,232.4 ops/s ± 0.1%
+           mysql2 : 13,788.2 ops/s ± 0.2%  (  -28.3% )
 
 ##  select now()
 select now()
-          mariadb : 40,536.1 ops/s ± 0.1%  ( +133.9% )
-            mysql : 17,327.1 ops/s ± 0.2%
-           mysql2 : 24,812.7 ops/s ± 0.1%  (  +43.2% )
+          mariadb : 41,754.2 ops/s ± 0.1%  ( +108.2% )
+            mysql : 20,052.4 ops/s ± 0.1%
+           mysql2 : 25,891.6 ops/s ± 0.1%  (  +29.1% )
 ```
 
 The percentage on each non-baseline line is computed against `mysql` (or against
