@@ -129,6 +129,106 @@ describe.concurrent('command queue without pipelining (CONJS-361)', () => {
   });
 });
 
+// With pipelining a command is sent without waiting for the response of the previous one, but only once the
+// previous one is completely sent. Most commands are completely sent when start() returns; a command with
+// a stream parameter is not, `sending` being true until it emits 'send_end'.
+class SendingCmd extends EventEmitter {
+  constructor(name, log, stream) {
+    super();
+    this.name = name;
+    this.log = log;
+    this.stream = stream;
+    this.sending = false;
+    this.onPacketReceive = () => {};
+  }
+
+  start() {
+    this.log.push(`start ${this.name}`);
+    if (this.stream) {
+      this.sending = true;
+    } else {
+      this.emit('send_end');
+    }
+  }
+
+  // the stream has been sent to the end
+  streamEnd() {
+    this.log.push(`sent ${this.name}`);
+    this.sending = false;
+    this.emit('send_end');
+  }
+}
+
+describe.concurrent('command queue with pipelining', () => {
+  const newPipelineConn = () => new Connection(new ConnOptions({ pipelining: true }));
+
+  test('commands are sent one after the other, without listener', () => {
+    const conn = newPipelineConn();
+    const log = [];
+    const cmds = ['A', 'B', 'C'].map((name) => new SendingCmd(name, log, false));
+    for (const cmd of cmds) conn.addCommandEnablePipeline(cmd, true);
+
+    assert.deepEqual(log, ['start A', 'start B', 'start C']);
+    assert.equal(conn.sendQueue.length, 0);
+    assert.equal(conn.receiveQueue.length, 3);
+    // nothing has to be done when such a command is sent
+    for (const cmd of cmds) assert.equal(cmd.listenerCount('send_end'), 0);
+  });
+
+  test('response is not queued when not expected', () => {
+    const conn = newPipelineConn();
+    const cmd = new SendingCmd('A', [], false);
+    conn.addCommandEnablePipeline(cmd, false);
+    assert.equal(conn.receiveQueue.length, 0);
+  });
+
+  test('commands wait for the end of a command that is still sending', () => {
+    const conn = newPipelineConn();
+    const log = [];
+    const stream = new SendingCmd('stream', log, true);
+    const cmds = ['B', 'C'].map((name) => new SendingCmd(name, log, false));
+
+    conn.addCommandEnablePipeline(stream, true);
+    for (const cmd of cmds) conn.addCommandEnablePipeline(cmd, true);
+    assert.deepEqual(log, ['start stream'], 'nothing is sent in the middle of a command');
+    assert.equal(conn.sendQueue.length, 3);
+    assert.equal(conn.receiveQueue.length, 3, 'responses are expected in the order of the commands');
+    assert.equal(conn.receiveQueue.peekFront(), stream);
+
+    stream.streamEnd();
+    assert.deepEqual(log, ['start stream', 'sent stream', 'start B', 'start C']);
+    assert.equal(conn.sendQueue.length, 0);
+    for (const cmd of [stream, ...cmds]) assert.equal(cmd.listenerCount('send_end'), 0);
+
+    // connection goes on as usual afterwards
+    const after = new SendingCmd('D', log, false);
+    conn.addCommandEnablePipeline(after, true);
+    assert.equal(log[log.length - 1], 'start D');
+    assert.equal(conn.sendQueue.length, 0);
+  });
+
+  test('a waiting command that is still sending holds the following ones', () => {
+    const conn = newPipelineConn();
+    const log = [];
+    const stream1 = new SendingCmd('stream1', log, true);
+    const stream2 = new SendingCmd('stream2', log, true);
+    const last = new SendingCmd('last', log, false);
+
+    conn.addCommandEnablePipeline(stream1, true);
+    conn.addCommandEnablePipeline(stream2, true);
+    conn.addCommandEnablePipeline(last, true);
+    assert.deepEqual(log, ['start stream1']);
+
+    stream1.streamEnd();
+    assert.deepEqual(log, ['start stream1', 'sent stream1', 'start stream2']);
+    assert.equal(conn.sendQueue.length, 2);
+
+    stream2.streamEnd();
+    assert.deepEqual(log, ['start stream1', 'sent stream1', 'start stream2', 'sent stream2', 'start last']);
+    assert.equal(conn.sendQueue.length, 0);
+  });
+});
+
 // A not-started command has onPacketReceive === undefined, not null: it is still waiting on a
 // response the now-dead socket can no longer deliver, so a fatal socket error must reach it too,
 // not just commands already mid-flight. Same bug and fix as activeReceiveCmd() above, in the
