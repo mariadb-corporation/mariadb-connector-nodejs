@@ -32,15 +32,22 @@ describe.concurrent('redirection', () => {
       conn = await createConnection({ host: 'localhost', port: proxy.port(), permitRedirect: true });
       assert.equal(proxy.port(), conn.info.port);
       let permitRedirection = true;
+      let res;
       try {
         // await conn.beginTransaction();
-        await conn.query(`set @@session.redirect_url="mariadb://${Conf.baseConfig.host}:${Conf.baseConfig.port}"`);
+        res = await conn.query(
+          `set @@session.redirect_url="mariadb://${Conf.baseConfig.host}:${Conf.baseConfig.port}"`
+        );
       } catch (e) {
         // if the server doesn't support redirection
         permitRedirection = false;
       }
       if (permitRedirection) {
         assert.equal(Conf.baseConfig.port, conn.info.port);
+        // the command redirecting the connection has the result of any other command
+        assert.isDefined(res);
+        assert.equal(res.affectedRows, 0);
+        assert.equal(res.warningStatus, 0);
         let conn2 = await createConnection({ host: 'localhost', port: proxy.port() });
         assert.equal(proxy.port(), conn2.info.port);
         await conn2.end();
