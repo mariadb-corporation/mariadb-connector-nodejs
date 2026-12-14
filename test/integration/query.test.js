@@ -43,8 +43,11 @@ describe.concurrent('basic query', () => {
 
   test('query option arrayParenthesis', async function () {
     // an option of the query, not only of the connection
-    assert.deepEqual(await shareConn.query({ sql: 'SELECT 2 IN ? t', arrayParenthesis: true }, [[1, 2]]), [{ t: 1 }]);
-    assert.deepEqual(await shareConn.query('SELECT 2 IN (?) t', [[1, 2]]), [{ t: 1 }]);
+    // result of IN is an INT for MariaDB, a BIGINT for MySQL
+    let rows = await shareConn.query({ sql: 'SELECT 2 IN ? t', arrayParenthesis: true }, [[1, 2]]);
+    assert.equal(Number(rows[0].t), 1);
+    rows = await shareConn.query('SELECT 2 IN (?) t', [[1, 2]]);
+    assert.equal(Number(rows[0].t), 1);
   });
 
   test('query with null placeholder', async function () {

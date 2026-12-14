@@ -44,6 +44,14 @@ describe('packet output stream flush', () => {
     return sizes;
   };
 
+  // true when 2 buffers have bytes in common.
+  // Buffers allocated one after the other can be parts of the same ArrayBuffer: Buffer.allocUnsafe() takes
+  // them from a pool when smaller than half of Buffer.poolSize, that is 8K until Node.js 22, 64K since Node.js 24.
+  const overlap = (buf1, buf2) =>
+    buf1.buffer === buf2.buffer &&
+    buf1.byteOffset < buf2.byteOffset + buf2.length &&
+    buf2.byteOffset < buf1.byteOffset + buf1.length;
+
   for (const debug of [false, true]) {
     const mode = debug ? 'debug' : 'no debug';
 
@@ -105,13 +113,7 @@ describe('packet output stream flush', () => {
         return seed % n;
       };
       // memory still to be written must not be a part of what the socket has
-      const overlapSent = (buf) =>
-        out.sent.some(
-          (packet) =>
-            packet.buffer === buf.buffer &&
-            packet.byteOffset < buf.byteOffset + buf.length &&
-            buf.byteOffset < packet.byteOffset + packet.length
-        );
+      const overlapSent = (buf) => out.sent.some((packet) => overlap(packet, buf));
       for (let i = 0; i < 1500; i++) {
         const type = rnd(20);
         // mostly small packets, some that need a bigger buffer than the shared one
@@ -148,7 +150,7 @@ describe('packet output stream flush', () => {
       assert.equal(out.buf.length, 256);
       // less than 256 bytes remain after a packet of 5 bytes: a new one
       assert.deepEqual(send(5), [16384]);
-      assert.notStrictEqual(out.buf.buffer, slab.buffer);
+      assert.isFalse(overlap(out.buf, slab));
       assert.equal(out.buf.length, 16384);
     });
 
@@ -175,7 +177,7 @@ describe('packet output stream flush', () => {
       assert.equal(out.buf.byteOffset, slab.byteOffset + 9);
       assert.equal(out.buf.length, 16384 - 9);
       assert.equal(out.sent[1].length, 50004);
-      assert.notStrictEqual(out.sent[1].buffer, slab.buffer);
+      assert.isFalse(overlap(out.sent[1], slab));
 
       assert.deepEqual(send('third'), []);
       assert.equal(out.buf.byteOffset, slab.byteOffset + 18);
