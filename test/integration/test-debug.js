@@ -38,7 +38,7 @@ describe('debug', () => {
     // also adds it to the announced variables
     if (!shareConn.info.charsetTracked) {
       setNameAddition += 4000;
-      trackCharsetQueryLog = 230;
+      trackCharsetQueryLog = 320;
     }
   });
 
@@ -121,8 +121,8 @@ describe('debug', () => {
     const data = await readStableDebugLog();
     const serverVersion = conn.serverVersion();
     if (isMaxscale()) compress = false;
-    const rangeWithEOF = compress ? [1500, 2000] : [1800, 4250];
-    const rangeWithoutEOF = compress ? [1500, 2000] : [2350, 3250];
+    const rangeWithEOF = compress ? [1500, 2000 + trackCharsetQueryLog] : [1800, 4250 + trackCharsetQueryLog];
+    const rangeWithoutEOF = compress ? [1500, 2000 + trackCharsetQueryLog] : [2350, 3250 + trackCharsetQueryLog];
     console.log(data);
     assert.isTrue(data.includes('QUERY: SELECT 3'));
     assert.isTrue(data.includes('PREPARE:'));
