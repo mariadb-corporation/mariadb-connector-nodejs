@@ -9,6 +9,7 @@ import { isMaxscale, getHostSuffix, createConnection, createCallbackConnection, 
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
 
 import winston from 'winston';
@@ -225,6 +226,95 @@ describe.concurrent('change user', () => {
         });
       });
     });
+  });
+
+  // a command sent with pipelining does not send the next command when it ends, and a change of user waits for the
+  // answer of the previous command before being sent: it was never sent
+  test('change user while a command is waiting for its answer', async ({ skip }) => {
+    if (!shareConn.info.isMariaDB()) return skip();
+    if (isMaxscale(shareConn)) return skip();
+    const conn = await createConnection();
+    try {
+      const waiting = conn.query('SELECT SLEEP(0.2) AS s, CURRENT_USER AS u');
+      const changed = conn.changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd' });
+      const after = conn.query('SELECT CURRENT_USER AS u');
+      assert.notEqual((await waiting)[0].u, 'ChangeUser' + getHostSuffix().replaceAll("'", ''));
+      await changed;
+      assert.equal((await after)[0].u, 'ChangeUser' + getHostSuffix().replaceAll("'", ''));
+    } finally {
+      await conn.end();
+    }
+  });
+
+  // the request of the command is still being sent (stream parameter): the change of user is sent once that command
+  // has its answer, and the following command once the user is changed
+  test('change user while a command is still sending its request', async ({ skip }) => {
+    if (!shareConn.info.isMariaDB()) return skip();
+    if (isMaxscale(shareConn)) return skip();
+    const conn = await createConnection();
+    try {
+      const stream = new Readable({ read() {} });
+      stream.push('abc');
+      setTimeout(() => {
+        stream.push('def');
+        stream.push(null);
+      }, 100);
+      const sending = conn.query('SELECT SLEEP(0.2) AS s, LENGTH(?) AS l', [stream]);
+      const changed = conn.changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd' });
+      const after = conn.query('SELECT CURRENT_USER AS u');
+      assert.equal(Number((await sending)[0].l), 6);
+      await changed;
+      assert.equal((await after)[0].u, 'ChangeUser' + getHostSuffix().replaceAll("'", ''));
+    } finally {
+      await conn.end();
+    }
+  });
+
+  // the last command of the queue failed without being sent, a previous one still waiting for its answer
+  test('change user after a command that failed before being sent', async ({ skip }) => {
+    if (!shareConn.info.isMariaDB()) return skip();
+    if (isMaxscale(shareConn)) return skip();
+    const conn = await createConnection();
+    try {
+      const waiting = conn.query('SELECT SLEEP(0.2) AS s');
+      const failing = conn.query({ namedPlaceholders: true, sql: 'SELECT :a' }, { b: 1 }).then(
+        () => null,
+        (e) => e
+      );
+      const changed = conn.changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd' });
+      const after = conn.query('SELECT CURRENT_USER AS u');
+      await waiting;
+      assert.equal((await failing).errno, 45018);
+      await changed;
+      assert.equal((await after)[0].u, 'ChangeUser' + getHostSuffix().replaceAll("'", ''));
+    } finally {
+      await conn.end();
+    }
+  });
+
+  test('pipelining is kept when the options of a change of user are wrong', async ({ skip }) => {
+    if (!shareConn.info.isMariaDB()) return skip();
+    if (isMaxscale(shareConn)) return skip();
+    const exchanges = [];
+    const conn = await createConnection({
+      debug: true,
+      logger: { network: (msg) => exchanges.push(msg.substring(0, 3)), query: () => {}, error: () => {} }
+    });
+    try {
+      for (const opts of [{ collation: 'wrong_collation' }, { charset: 'wrong_charset' }]) {
+        const err = await conn.changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd', ...opts }).then(
+          () => null,
+          (e) => e
+        );
+        assert.isTrue(err instanceof RangeError, String(err));
+        exchanges.length = 0;
+        await Promise.all([conn.query('SELECT SLEEP(0.1)'), conn.query('SELECT 1')]);
+        // both requests are sent before the first answer
+        assert.deepEqual(exchanges.slice(0, 3), ['==>', '==>', '<=='], opts);
+      }
+    } finally {
+      await conn.end();
+    }
   });
 
   test('callback change user without option', async ({ skip }) => {
