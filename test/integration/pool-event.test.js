@@ -51,8 +51,11 @@ describe.concurrent('Pool event', () => {
 
       const conn = await pool.getConnection();
       assert.deepEqual(counts, { acquire1: 2, acquire2: 2, acquireOnce: 1, release: 1, enqueue: 0 });
-      // the only connection is used: this request waits
+      // the only connection is used: this request waits.
+      // 'enqueue' is emitted once the request is queued, not while it is: connection is released after it
+      const enqueued = new Promise((resolve) => pool.once('enqueue', resolve));
       const waiting = pool.query('SELECT 2');
+      await enqueued;
       await conn.release();
       await waiting;
       assert.deepEqual(counts, { acquire1: 3, acquire2: 3, acquireOnce: 1, release: 3, enqueue: 1 });
