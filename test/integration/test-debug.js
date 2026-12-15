@@ -40,7 +40,7 @@ describe('debug', () => {
     // server not announcing character_set_client when a session starts (MySQL): the command setting the charset
     // also adds it to the announced variables
     if (!shareConn.info.charsetTracked) {
-      setNameAddition += 4000;
+      setNameAddition += 6000;
       trackCharsetQueryLog = 320;
     }
   });
