@@ -517,6 +517,30 @@ describe('Error', () => {
       .catch(done);
   });
 
+  it('server error is returned when a parameter cannot be displayed in it', async function () {
+    const conn = await base.createConnection();
+    try {
+      // value as it can come from a JSON document: 'toString' is not a function
+      const value = JSON.parse('[1,{"toString":"x"}]');
+      // statement is rejected by the server when executed, not when prepared
+      const sql = 'SELECT (SELECT 1 UNION SELECT 2) = ?';
+      for (const cmd of ['query', 'execute']) {
+        try {
+          await conn[cmd](sql, [value]);
+          throw new Error('must have thrown error !');
+        } catch (err) {
+          assert.isTrue(err.errno === 1241 || err.errno === 1242, err.message);
+          assert.isTrue(!err.fatal);
+          assert.isTrue(err.message.includes('parameters:[<unprintable parameter>]'), err.message);
+        }
+      }
+      assert.isTrue(conn.isValid());
+      assert.deepEqual(await conn.query("SELECT 'a' AS v"), [{ v: 'a' }]);
+    } finally {
+      await conn.end();
+    }
+  });
+
   it('query undefined parameter', async function () {
     await shareConn.query('DROP TABLE IF EXISTS undefinedParameter');
     await shareConn.query('CREATE TABLE undefinedParameter (id int, id2 int, id3 int)');
