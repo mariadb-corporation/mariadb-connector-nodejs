@@ -18,11 +18,11 @@ describe('batch bulk values encoding', () => {
   const STMT_ID = 7;
 
   // packets sent for those rows, without their 4 bytes header
-  const send = (values, utcDates = false) => {
+  const send = (values, utcDates = false, maxAllowedPacket = 16777216) => {
     const opts = Object.assign(new EventEmitter(), {
       collation: Collations.fromCharset('utf8mb4'),
       debug: false,
-      maxAllowedPacket: 16777216,
+      maxAllowedPacket,
       logger: {},
       utcDates
     });
@@ -41,6 +41,7 @@ describe('batch bulk values encoding', () => {
     );
     bulk.values = values;
     bulk.sendComStmtBulkExecute(out, opts, info);
+    assert.equal(bulk.bulkPacketNo, packets.length);
     return packets;
   };
 
@@ -197,5 +198,117 @@ describe('batch bulk values encoding', () => {
     assert.isTrue(packets[1].equals(Buffer.concat([header(FieldType.VAR_STRING), ...strings])));
     assert.isTrue(packets[2].equals(Buffer.concat([header(FieldType.DOUBLE), VALUE, double(1.5)])));
     assert.isTrue(packets[3].equals(Buffer.concat([header(FieldType.INT), VALUE, int32(3)])));
+  });
+
+  describe('command split when reaching max_allowed_packet', () => {
+    // 2 rows fit in a command, the third one is carried over to the next command
+    const MAX_ALLOWED_PACKET = 1024;
+    const str = 'a'.repeat(400);
+    const strData = Buffer.concat([Buffer.from([0xfc, 0x90, 0x01]), Buffer.from(str)]);
+    const intRow = (val) => Buffer.concat([VALUE, int32(val), VALUE, strData]);
+    const intHeader = header(FieldType.INT, FieldType.VAR_STRING);
+
+    const assertPackets = (packets, expected) => {
+      assert.equal(packets.length, expected.length);
+      expected.forEach((parts, i) => {
+        assert.isTrue(packets[i].equals(Buffer.concat(parts)), `packet ${i}: ${packets[i].toString('hex')}`);
+      });
+    };
+
+    test('rows of the same types follow the row carried over', () => {
+      const packets = send(
+        [1, 2, 3, 4].map((id) => [id, str]),
+        false,
+        MAX_ALLOWED_PACKET
+      );
+      assertPackets(packets, [
+        [intHeader, intRow(1), intRow(2)],
+        [intHeader, intRow(3), intRow(4)]
+      ]);
+    });
+
+    test('a row of other types that follows the row carried over starts a command with a new header', () => {
+      // 4294967297 written as an INT would be 1
+      const packets = send(
+        [
+          [1, str],
+          [2, str],
+          [3, str],
+          [4294967297, str],
+          [5, str]
+        ],
+        false,
+        MAX_ALLOWED_PACKET
+      );
+      assertPackets(packets, [
+        [intHeader, intRow(1), intRow(2)],
+        [intHeader, intRow(3)],
+        [header(FieldType.DOUBLE, FieldType.VAR_STRING), VALUE, double(4294967297), VALUE, strData],
+        [intHeader, intRow(5)]
+      ]);
+    });
+
+    test('a string that follows the row carried over is not written as an INT', () => {
+      const packets = send(
+        [
+          [1, str],
+          [2, str],
+          [3, str],
+          ['7', str]
+        ],
+        false,
+        MAX_ALLOWED_PACKET
+      );
+      assertPackets(packets, [
+        [intHeader, intRow(1), intRow(2)],
+        [intHeader, intRow(3)],
+        [header(FieldType.VAR_STRING, FieldType.VAR_STRING), VALUE, lengthEncoded(Buffer.from('7')), VALUE, strData]
+      ]);
+    });
+
+    test('a non-string that follows a carried-over null column starts a command with a new header', () => {
+      const nullHeader = header(FieldType.VAR_STRING, FieldType.VAR_STRING);
+      const nullRow = Buffer.concat([NULL, VALUE, strData]);
+      const packets = send(
+        [
+          [null, str],
+          [null, str],
+          [null, str],
+          [42, str]
+        ],
+        false,
+        MAX_ALLOWED_PACKET
+      );
+      assertPackets(packets, [
+        [nullHeader, nullRow, nullRow],
+        [nullHeader, nullRow],
+        [intHeader, intRow(42)]
+      ]);
+    });
+
+    test('consecutive splits interleaved with type changes keep matching headers', () => {
+      const strRow = (val) => Buffer.concat([VALUE, lengthEncoded(Buffer.from(val)), VALUE, strData]);
+      const strHeader = header(FieldType.VAR_STRING, FieldType.VAR_STRING);
+      const packets = send(
+        [
+          [1, str],
+          [2, str],
+          [3, str],
+          ['a', str],
+          ['b', str],
+          ['c', str],
+          [1.5, str]
+        ],
+        false,
+        MAX_ALLOWED_PACKET
+      );
+      assertPackets(packets, [
+        [intHeader, intRow(1), intRow(2)],
+        [intHeader, intRow(3)],
+        [strHeader, strRow('a'), strRow('b')],
+        [strHeader, strRow('c')],
+        [header(FieldType.DOUBLE, FieldType.VAR_STRING), VALUE, double(1.5), VALUE, strData]
+      ]);
+    });
   });
 });
