@@ -19,6 +19,7 @@ describe.sequential('debug', () => {
   let permitLocalInfile = true;
   let logger;
   let setNameAddition = 0;
+  let trackCharsetQueryLog = 0;
   let fileIncrement = 0;
   let shareConn;
   beforeAll(async () => {
@@ -34,6 +35,12 @@ describe.sequential('debug', () => {
       setTimeout(resolve, 1000);
     });
     setNameAddition = 1221;
+    // server not announcing character_set_client when a session starts (MySQL): the command setting the charset
+    // also adds it to the announced variables
+    if (!shareConn.info.charsetTracked) {
+      setNameAddition += 4000;
+      trackCharsetQueryLog = 230;
+    }
   });
   afterAll(async () => {
     fs.unlinkSync(smallFileName);
@@ -290,7 +297,7 @@ describe.sequential('debug', () => {
     const data = await readStableDebugLog();
     const serverVersion = conn.serverVersion();
     if (isMaxscale(shareConn)) compress = false;
-    const range = compress ? [60, 180] : [60, 170];
+    const range = compress ? [60, 180 + trackCharsetQueryLog] : [60, 170 + trackCharsetQueryLog];
     assert.isTrue(data.includes('PING'));
     assert.isTrue(data.includes('QUIT'));
 
