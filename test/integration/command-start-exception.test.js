@@ -5,6 +5,7 @@
 
 import { assert, describe, test } from 'vitest';
 import { createConnection, createCallbackConnection, createPool } from '../base.js';
+import * as Capabilities from '../../lib/const/capabilities.js';
 
 // A command is queued for its response before its request is written. When writing the request throws, while
 // encoding a parameter for example, the command has to end with that error: left in the queue, it is given the
@@ -140,6 +141,43 @@ describe('exception thrown while a command writes its request', () => {
       await conn.end().catch(() => {});
     }
   });
+
+  for (const split of ['type', 'size']) {
+    test(`batch: bulk command sent when a following row throws, split by ${split}: connection is closed`, async ({
+      skip
+    }) => {
+      const conn = await createConnection({ bulk: true });
+      try {
+        if ((conn.info.serverCapabilities & Capabilities.MARIADB_CLIENT_STMT_BULK_OPERATIONS) === 0n) return skip();
+        await conn.query('CREATE TEMPORARY TABLE cmdStartExceptionSplit (v LONGTEXT)');
+        let values;
+        if (split === 'type') {
+          // a row of another type ends the bulk command of the previous rows, which is sent
+          values = [[1], [THROWING]];
+        } else {
+          const maxAllowedPacket = Number((await conn.query('SELECT @@max_allowed_packet AS m'))[0].m);
+          if (maxAllowedPacket < 16 * 1024 * 1024) return skip();
+          // rows that do not fit in one packet: first ones are sent when the last one is encoded
+          const big = 'a'.repeat(6 * 1024 * 1024);
+          values = [[big], [big], [big], [big], [THROWING]];
+        }
+        // the server answers the bulk command sent: connection cannot be used, that answer being for no command
+        let error = null;
+        try {
+          await conn.batch('INSERT INTO cmdStartExceptionSplit VALUES (?)', values);
+        } catch (err) {
+          error = err;
+        }
+        assert.isNotNull(error);
+        assert.include(error.message, FAILURE);
+        assert.isTrue(error.fatal);
+        assert.isFalse(conn.isValid());
+        await assertRejected(conn.query("SELECT 'b' AS v"), 'connection closed');
+      } finally {
+        await conn.end().catch(() => {});
+      }
+    });
+  }
 
   test('callback API: error is given to the callback', async () => {
     const conn = createCallbackConnection();
