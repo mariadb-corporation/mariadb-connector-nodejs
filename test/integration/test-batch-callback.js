@@ -1043,6 +1043,25 @@ describe('batch callback', function () {
       });
     });
 
+    it('batch with empty array values', function (done) {
+      const conn = base.createCallbackConnection({ compress: useCompression, bulk: false });
+      let callbackCalls = 0;
+      let batchErr = null;
+      // table doesn't exist: an error would mean the command has been sent to the server
+      conn.batch('INSERT INTO `empty_array_value_cb` values (?)', [], (err) => {
+        callbackCalls++;
+        if (err) batchErr = err;
+      });
+      conn.query('SELECT 1', (err) => {
+        conn.end(() => {
+          if (err) return done(err);
+          if (batchErr) return done(batchErr);
+          if (callbackCalls !== 1) return done(new Error('callback called ' + callbackCalls + ' times'));
+          done();
+        });
+      });
+    });
+
     it('batch with erroneous parameter', function (done) {
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       const conn = base.createCallbackConnection({ compress: useCompression, bulk: true });
