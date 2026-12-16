@@ -1388,6 +1388,45 @@ describe('batch', function () {
     }
   });
 
+  for (const bulk of [true, false]) {
+    for (const namedPlaceholders of [true, false]) {
+      it(`batch with empty array values, bulk:${bulk} namedPlaceholders:${namedPlaceholders}`, async function () {
+        const sql = `INSERT INTO empty_array_value(id2) VALUES (${namedPlaceholders ? ':id2' : '?'})`;
+        const conn = await base.createConnection({ bulk, namedPlaceholders });
+        try {
+          await conn.query(
+            'CREATE TEMPORARY TABLE empty_array_value(id int not null primary key auto_increment, id2 int)'
+          );
+          const prepareCount = async () =>
+            Number((await conn.query("SHOW SESSION STATUS LIKE 'Com_stmt_prepare'"))[0].Value);
+          const initialPrepareCount = await prepareCount();
+          await conn.batch(sql, []);
+          assert.deepEqual(await conn.query('select * from empty_array_value'), []);
+          // nothing must be sent to the server
+          assert.equal(await prepareCount(), initialPrepareCount);
+        } finally {
+          await conn.end();
+        }
+      });
+
+      it(`pool batch with empty array values, bulk:${bulk} namedPlaceholders:${namedPlaceholders}`, async function () {
+        // table doesn't exist: an error would mean the command has been sent to the server
+        const sql = `INSERT INTO empty_array_value_pool VALUES (${namedPlaceholders ? ':id2' : '?'})`;
+        const pool = base.createPool({ bulk, namedPlaceholders, connectionLimit: 1 });
+        try {
+          await pool.batch(sql, []);
+          // connection has been given back, once
+          assert.equal(pool.activeConnections(), 0);
+          assert.equal((await pool.query('SELECT 1 as a'))[0].a, 1);
+          assert.equal(pool.activeConnections(), 0);
+          assert.equal(pool.totalConnections(), 1);
+        } finally {
+          await pool.end();
+        }
+      });
+    }
+  }
+
   it('pool batch wrong param stack trace', async function () {
     const conn = await base.createConnection({ trace: true });
     try {
