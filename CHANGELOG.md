@@ -1,5 +1,77 @@
 # Change Log
 
+## [3.5.6](https://github.com/mariadb-corporation/mariadb-connector-nodejs/tree/3.5.6) (Dec 2026)
+[Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.5.5...3.5.6)
+
+## Notable changes
+* CONJS-404: New option `setAsString` to return SET columns as the string the server sends ('a,b') rather than as an array of strings
+* CONJS-406: New option `utcDates` to exchange Date values as UTC date and time, not as date and time of the Node.js timezone
+* CONJS-407: Faster sending of commands: packets are written one after the other in a 16K buffer, a query of more than 252 bytes being no longer copied to a bigger one
+* Faster decoding of BIGINT and DECIMAL values, of date and time strings in binary protocol and of typeCast result-sets; faster encoding of string, Date and integer parameters, parsing of named placeholders, bulk batch, and getting and releasing a pool connection
+* A query with placeholders sent without any value is sent as it is: the error is then the server syntax error (ER_PARSE_ERROR) and no more the client ER_MISSING_PARAMETER / ER_PLACEHOLDER_UNDEFINED
+
+## Issues Fixed
+* CONJS-390: A column with an unknown collation ID ended the client process (report by fg0x0)
+* CONJS-391: SQL injection through characters above U+00FF in string parameters, escape() and escapeId() under the latin1, ascii and binary client charsets (report by fg0x0)
+* CONJS-392: The connection that connection.destroy() opens to kill the running query did not validate the server certificate. It uses the configured host and TLS options; new option `useIpForKillQuery` makes it target the IP the main connection is connected to
+* CONJS-393: Packets received in clear before the TLS handshake completes are refused: authentication waits for TLS to be established, and the connection is closed with ER_UNEXPECTED_PACKET otherwise (report by fg0x0)
+* CONJS-396: batch() sent one packet per row when rows contained a Date parameter, or a BigInt of 2^63 or more (#367 thanks to Anga205)
+* CONJS-397: A malformed packet during the handshake ended the client process instead of failing the connection (report by hsnyus-09)
+* CONJS-398: A Uint8Array parameter that is not a Buffer was sent as its JSON text; it is now sent as binary (#362, #364 thanks to colinhacks)
+* CONJS-399: Compression: a compressed packet is inflated to the length it announces at most, a small packet being otherwise able to expand without limit (#368 thanks to ofri-peretz); more than 16M of data that cannot be compressed closed the connection with "Couldn't uncompress communication packet"
+* CONJS-400: Placeholder detection and importFile() statement splitting follow the session NO_BACKSLASH_ESCAPES mode, a value being otherwise able to end up outside its quotes (#365, #366 thanks to colinhacks)
+* CONJS-402: Quotes in string literals are escaped by doubling, whatever the session sql_mode
+* CONJS-403: An invalid JSON value in a result-set fails the query instead of throwing an uncaught exception
+* CONJS-405: `decimalAsNumber: false` keeps DECIMAL values as strings when `supportBigNumbers` is set
+* CONJS-408: batch() with an empty array of values released its pool connection twice, looped endlessly or ended the process (report by fg0x0)
+* CONJS-410: batch(): the row following a bulk command split was sent under a parameter type header that could not match its values (report by fg0x0)
+* CONJS-411: An exception thrown while a command writes its request ends that command only: following commands could receive each other's results, or the process ended (report by fg0x0)
+* CONJS-412: The server error is returned when a parameter cannot be displayed in it, instead of an exception ending the process (report by fg0x0)
+* CONJS-414: `character_set_client` is added to the variables the server announces (`session_track_system_variables`) when it is not among them, string parameters being otherwise escaped for a stale charset (report by fg0x0)
+* A pool leaked connections when the thread id sent by the server is not unique, such as MySQL Router sending 0 (#363, #369 thanks to Anga205)
+
+## [3.4.9](https://github.com/mariadb-corporation/mariadb-connector-nodejs/tree/3.4.9) (Dec 2026)
+[Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.4.8...3.4.9)
+
+## Issues Fixed
+* CONJS-393: Packets received in clear before the TLS handshake completes are refused: authentication waits for TLS to be established, and the connection is closed with ER_UNEXPECTED_PACKET otherwise (report by fg0x0)
+* CONJS-395: ed25519 authentication with zero-configuration TLS ended the client process (report by fg0x0)
+* CONJS-397: A malformed packet during the handshake ended the client process instead of failing the connection (report by hsnyus-09)
+* CONJS-400: Placeholder detection and importFile() statement splitting follow the session NO_BACKSLASH_ESCAPES mode
+* CONJS-402: Quotes in string literals are escaped by doubling, whatever the session sql_mode
+* CONJS-410: batch(): the row following a bulk command split was sent under a parameter type header that could not match its values (report by fg0x0)
+* CONJS-411: An exception thrown while a command writes its request ends that command only: following commands could receive each other's results, or the process ended (report by fg0x0)
+* CONJS-412: The server error is returned when a parameter cannot be displayed in it, instead of an exception ending the process (report by fg0x0)
+* CONJS-414: `character_set_client` is added to the variables the server announces (`session_track_system_variables`) when it is not among them, string parameters being otherwise escaped for a stale charset (report by fg0x0)
+
+## [3.3.6](https://github.com/mariadb-corporation/mariadb-connector-nodejs/tree/3.3.6) (Dec 2026)
+[Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.3.5...3.3.6)
+
+## Issues Fixed
+* CONJS-393: Packets received in clear before the TLS handshake completes are refused: authentication waits for TLS to be established, and the connection is closed with ER_UNEXPECTED_PACKET otherwise (report by fg0x0)
+* CONJS-395: ed25519 authentication with zero-configuration TLS ended the client process (report by fg0x0)
+* CONJS-397: A malformed packet during the handshake ended the client process instead of failing the connection (report by hsnyus-09)
+* CONJS-400: Placeholder detection and importFile() statement splitting follow the session NO_BACKSLASH_ESCAPES mode
+* CONJS-402: Quotes in string literals are escaped by doubling, whatever the session sql_mode
+* CONJS-410: batch(): the row following a bulk command split was sent under a parameter type header that could not match its values (report by fg0x0)
+* CONJS-411: An exception thrown while a command writes its request ends that command only: following commands could receive each other's results, or the process ended (report by fg0x0)
+* CONJS-412: The server error is returned when a parameter cannot be displayed in it, instead of an exception ending the process (report by fg0x0)
+* CONJS-414: `character_set_client` is added to the variables the server announces (`session_track_system_variables`) when it is not among them, string parameters being otherwise escaped for a stale charset (report by fg0x0)
+
+## [3.2.7](https://github.com/mariadb-corporation/mariadb-connector-nodejs/tree/3.2.7) (Dec 2026)
+[Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.2.6...3.2.7)
+
+## Issues Fixed
+* CONJS-393: Packets received in clear before the TLS handshake completes are refused: authentication waits for TLS to be established, and the connection is closed with ER_UNEXPECTED_PACKET otherwise (report by fg0x0)
+* CONJS-397: A malformed packet during the handshake ended the client process instead of failing the connection (report by hsnyus-09)
+* CONJS-400: Placeholder detection and importFile() statement splitting follow the session NO_BACKSLASH_ESCAPES mode
+* CONJS-402: Quotes in string literals are escaped by doubling, whatever the session sql_mode
+* CONJS-410: batch(): the row following a bulk command split was sent under a parameter type header that could not match its values (report by fg0x0)
+* CONJS-411: An exception thrown while a command writes its request ends that command only: following commands could receive each other's results, or the process ended (report by fg0x0)
+* CONJS-412: The server error is returned when a parameter cannot be displayed in it, instead of an exception ending the process (report by fg0x0)
+* CONJS-414: `character_set_client` is added to the variables the server announces (`session_track_system_variables`) when it is not among them, string parameters being otherwise escaped for a stale charset (report by fg0x0)
+* importFile() closes the file when a statement fails before end of file
+
 ## [3.5.5](https://github.com/mariadb-corporation/mariadb-connector-nodejs/tree/3.5.5) (Oct 2026)
 [Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.5.4...3.5.5)
 

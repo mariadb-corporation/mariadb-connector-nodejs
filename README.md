@@ -1,6 +1,9 @@
 <p style="text-align: center;">
   <a href="https://mariadb.com/">
-    <img src="https://mariadb.com/wp-content/uploads/2019/11/mariadb-horizontal-blue.svg"/>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://mariadb.com/wp-content/uploads/2026/11/mariaDBLogo_horizontal_light.svg"/>
+      <img src="https://mariadb.com/wp-content/uploads/2026/11/mariadb_logo_horizontal_dark.png" width="500" alt="MariaDB"/>
+    </picture>
   </a>
 </p>
 
