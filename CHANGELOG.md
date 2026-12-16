@@ -1,5 +1,19 @@
 # Change Log
 
+## [3.2.7](https://github.com/mariadb-corporation/mariadb-connector-nodejs/tree/3.2.7) (Dec 2026)
+[Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.2.6...3.2.7)
+
+## Issues Fixed
+* CONJS-393: Packets received in clear before the TLS handshake completes are refused: authentication waits for TLS to be established, and the connection is closed with ER_UNEXPECTED_PACKET otherwise (report by fg0x0)
+* CONJS-397: A malformed packet during the handshake ended the client process instead of failing the connection (report by hsnyus-09)
+* CONJS-400: Placeholder detection and importFile() statement splitting follow the session NO_BACKSLASH_ESCAPES mode
+* CONJS-402: Quotes in string literals are escaped by doubling, whatever the session sql_mode
+* CONJS-410: batch(): the row following a bulk command split was sent under a parameter type header that could not match its values (report by fg0x0)
+* CONJS-411: An exception thrown while a command writes its request ends that command only: following commands could receive each other's results, or the process ended (report by fg0x0)
+* CONJS-412: The server error is returned when a parameter cannot be displayed in it, instead of an exception ending the process (report by fg0x0)
+* CONJS-414: `character_set_client` is added to the variables the server announces (`session_track_system_variables`) when it is not among them, string parameters being otherwise escaped for a stale charset (report by fg0x0)
+* importFile() closes the file when a statement fails before end of file
+
 ## [3.2.6](https://github.com/mariadb-corporation/mariadb-connector-nodejs/tree/3.2.6) (Oct 2026)
 [Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.2.5...3.2.6)
 
