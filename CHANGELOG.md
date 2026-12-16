@@ -4,11 +4,14 @@
 [Full Changelog](https://github.com/mariadb-corporation/mariadb-connector-nodejs/compare/3.3.5...3.3.6)
 
 ## Issues Fixed
+* CONJS-390: A column with an unknown collation ID ended the client process (report by fg0x0)
+* CONJS-391: SQL injection through characters above U+00FF in string parameters, escape() and escapeId() under the latin1, ascii and binary client charsets (report by fg0x0)
 * CONJS-393: Packets received in clear before the TLS handshake completes are refused: authentication waits for TLS to be established, and the connection is closed with ER_UNEXPECTED_PACKET otherwise (report by fg0x0)
 * CONJS-395: ed25519 authentication with zero-configuration TLS ended the client process (report by fg0x0)
 * CONJS-397: A malformed packet during the handshake ended the client process instead of failing the connection (report by hsnyus-09)
 * CONJS-400: Placeholder detection and importFile() statement splitting follow the session NO_BACKSLASH_ESCAPES mode
 * CONJS-402: Quotes in string literals are escaped by doubling, whatever the session sql_mode
+* CONJS-408: batch() with an empty array of values failed, and left its connection blocked when using named placeholders with bulk (report by fg0x0)
 * CONJS-410: batch(): the row following a bulk command split was sent under a parameter type header that could not match its values (report by fg0x0)
 * CONJS-411: An exception thrown while a command writes its request ends that command only: following commands could receive each other's results, or the process ended (report by fg0x0)
 * CONJS-412: The server error is returned when a parameter cannot be displayed in it, instead of an exception ending the process (report by fg0x0)
