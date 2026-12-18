@@ -11,8 +11,6 @@ import Queue from 'denque';
 import Command from '../../lib/cmd/command.js';
 import ConnectionInformation from '../../lib/misc/connection-information.js';
 import EventEmitter from 'node:events';
-import Collations from '../../lib/const/collations.js';
-import * as base from '../base.js';
 
 describe.concurrent('test PacketInputStream data', () => {
   let bigSize = 20 * 1024 * 1024 - 1;
@@ -422,28 +420,6 @@ describe.concurrent('test PacketInputStream data', () => {
       assert.equal(queue.peek(), notStarted);
     });
 
-    // an OK packet can change the charset of the connection (SET NAMES ... with session tracking):
-    // the packets following it, even in the same chunk, are in that charset.
-    test('a packet following a charset change in the same chunk is decoded with the new charset', () => {
-      const queue = new Queue();
-      const opts = Object.assign(new EventEmitter(), new ConnOptions(Conf.baseConfig));
-      const decoded = [];
-      queue.push({
-        onPacketReceive: (packet) => {
-          if (packet.peek() === 0x00) {
-            opts.emit('collation', Collations.fromCharset('latin1'));
-          } else {
-            decoded.push(packet.readStringLengthEncoded());
-          }
-        }
-      });
-      const pis = new PacketInputStream(unexpectedPacket, queue, null, opts, info);
-      pis.changeEncoding(Collations.fromCharset('utf8mb4'));
-      // 'é' in utf8, packet changing the charset, 'é' in latin1 twice
-      pis.onData(Buffer.from([3, 0, 0, 0, 2, 0xc3, 0xa9, 1, 0, 0, 1, 0x00, 2, 0, 0, 2, 1, 0xe9, 2, 0, 0, 3, 1, 0xe9]));
-      assert.deepEqual(decoded, ['é', 'é', 'é']);
-    });
-
     test('an empty packet is given to the command like any other', () => {
       const queue = new Queue();
       const received = [];
@@ -521,16 +497,5 @@ describe.concurrent('test PacketInputStream data', () => {
       assert.isNotNull(reported, 'unexpectedPacket must be called');
       assert.equal(queue.length, 1, 'the not-started command must remain queued');
     });
-  });
-
-  test('collation change', () => {
-    const opts = Object.assign(new EventEmitter(), new ConnOptions(Conf.baseConfig));
-    const queue = new Queue();
-    let pis = new PacketInputStream(unexpectedPacket, queue, null, opts, info);
-    if (base.utf8Collation()) {
-      assert.equal(pis.encoding, 'utf8');
-    }
-    opts.emit('collation', Collations.fromName('BIG5_CHINESE_CI'));
-    assert.equal(pis.encoding, 'big5');
   });
 });

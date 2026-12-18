@@ -7,14 +7,12 @@ import { assert, describe, test } from 'vitest';
 import EventEmitter from 'node:events';
 import PacketOutputStream from '../../../lib/io/packet-output-stream.js';
 import TextEncoder from '../../../lib/cmd/encoder/text-encoder.js';
-import Collations from '../../../lib/const/collations.js';
 
 // Number and Date parameters of the text protocol are written directly as ASCII in the buffer when possible,
 // without creating a string: what is sent must be the same as with the string.
 describe('number and Date written as ASCII', () => {
   const makeOut = () => {
     const opts = Object.assign(new EventEmitter(), {
-      collation: Collations.fromCharset('utf8mb4'),
       debug: false,
       maxAllowedPacket: 16777216
     });

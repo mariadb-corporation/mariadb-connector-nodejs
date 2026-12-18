@@ -5,7 +5,7 @@
 
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
 import Conf from '../conf.js';
-import { createConnection, createCallbackConnection, utf8Collation } from '../base.js';
+import { createConnection, createCallbackConnection } from '../base.js';
 import { Readable } from 'node:stream';
 
 describe.concurrent('basic query', () => {
@@ -517,7 +517,6 @@ describe.concurrent('basic query', () => {
   });
 
   test('escape validation', async ({ skip }) => {
-    if (!utf8Collation) return skip();
     await shareConn.query('DROP TABLE IF EXISTS escapeValidationTt1');
     await shareConn.query('CREATE TABLE escapeValidationTt1 (id int, tt varchar(256)) CHARSET utf8mb4');
     await shareConn.beginTransaction();

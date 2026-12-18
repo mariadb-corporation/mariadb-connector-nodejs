@@ -292,7 +292,7 @@ describe.concurrent('local-infile', () => {
     await conn.end();
   });
 
-  test('small local infile with non supported node.js encoding', async ({ skip }) => {
+  test('small local infile with file name in the query', async ({ skip }) => {
     const rows = await shareConn.query('select @@local_infile');
     if (rows[0]['@@local_infile'] === 0 || (!shareConn.info.isMariaDB() && shareConn.info.hasMinVersion(8, 0, 0))) {
       return skip();
@@ -304,7 +304,7 @@ describe.concurrent('local-infile', () => {
         else resolve();
       });
     });
-    const conn = await createConnection({ permitLocalInfile: true, charset: 'big5' });
+    const conn = await createConnection({ permitLocalInfile: true });
     await conn.query('DROP TABLE IF EXISTS smallLocalInfile6');
     await conn.query('CREATE TABLE smallLocalInfile6(id int, test varchar(100))');
     await conn.beginTransaction();

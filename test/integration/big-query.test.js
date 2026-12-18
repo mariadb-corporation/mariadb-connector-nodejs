@@ -100,7 +100,7 @@ describe.concurrent('Big query', function () {
 
   test('int8 buffer overflow', async ({ skip }) => {
     const buf = Buffer.alloc(979, '0');
-    const conn = await base.createConnection({ collation: 'latin1_swedish_ci' });
+    const conn = await base.createConnection();
     conn.query('DROP TABLE IF EXISTS bigParameterInt8');
     conn.query('CREATE TABLE bigParameterInt8 (a varchar(1024), b varchar(10))');
     await conn.query('FLUSH TABLE');

@@ -18,11 +18,28 @@ describe.sequential('connection option', () => {
   });
   test('with undefined collation', async () => {
     try {
-      await createConnection({ charset: 'unknown' });
+      await createConnection({ collation: 'unknown' });
       throw new Error('must have thrown error');
     } catch (err) {
-      assert(err.message.includes('Unknown'));
+      assert(err.message.includes("Unknown collation 'unknown'"));
     }
+  });
+
+  test('charset option is ignored', async () => {
+    const warnings = [];
+    for (const charset of ['unknown', 'latin1', 'utf8', 'utf8mb4']) {
+      const conn = await createConnection({ charset, logger: { warning: (msg) => warnings.push(msg) } });
+      try {
+        const res = await conn.query('SELECT @@character_set_client AS cs');
+        assert.equal(res[0].cs, 'utf8mb4');
+      } finally {
+        await conn.end();
+      }
+    }
+    assert.deepEqual(warnings, [
+      "warning: option 'charset' is ignored ('unknown'): connector exchanges in utf8mb4 only.",
+      "warning: option 'charset' is ignored ('latin1'): connector exchanges in utf8mb4 only."
+    ]);
   });
 
   test('collation with no id', async ({ skip }) => {

@@ -664,20 +664,6 @@ describe.sequential('prepare and execute', () => {
     await conn.end();
   }, 30000);
 
-  test('prepare buffer overflow string iconv', async ({ skip }) => {
-    if (maxAllowedSize < 20 * 1024 * 1024) return skip();
-    const conn = await createConnection({ prepareCacheLength: 0, charset: 'big5' });
-
-    await conn.query('START TRANSACTION');
-    const prepare = await conn.prepare('INSERT INTO big_test_table2 (a,b) VALUES (?, ?)');
-    await prepare.execute([bigVal, 'test']);
-    prepare.close();
-    const res = await conn.query('SELECT * from big_test_table2');
-    assert.equal(res[0].a, bigVal);
-    assert.equal(res[0].b, 'test');
-    await conn.end();
-  }, 30000);
-
   test('prepare buffer overflow date', async ({ skip }) => {
     if (maxAllowedSize < 20 * 1024 * 1024) return skip();
     const date3 = new Date('2001-12-31 23:59:59.123456');

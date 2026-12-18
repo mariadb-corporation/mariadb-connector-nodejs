@@ -11,7 +11,8 @@ import ConnectionOptions from '../../../lib/config/connection-options.js';
 // An empty array of values is the same as no values: the SQL must not be encoded then parsed for placeholders.
 // Some callers always give an array.
 describe.concurrent('query without parameter', () => {
-  // packet writer that records what the command writes
+  // packet writer that records what the command writes: the SQL as a string when sent as it is, as a buffer when
+  // it has been encoded to be parsed for placeholders
   const send = (sql, values, connOpts) => {
     const calls = [];
     const out = {
@@ -20,11 +21,7 @@ describe.concurrent('query without parameter', () => {
       flush: () => calls.push('flush'),
       noBackslashEscapes: () => false,
       writeString: (str) => calls.push(`string:${str}`),
-      writeBuffer: (buf, off, len) => calls.push(`buffer:${buf.toString('utf8', off, off + len)}`),
-      encodeString: (str) => {
-        calls.push('parsed');
-        return Buffer.from(str);
-      }
+      writeBuffer: (buf, off, len) => calls.push(`buffer:${buf.toString('utf8', off, off + len)}`)
     };
     let error = null;
     const cmd = new Query(
@@ -56,6 +53,6 @@ describe.concurrent('query without parameter', () => {
   });
 
   test('values without placeholder', () => {
-    assert.deepEqual(send('SELECT 1', [1]).calls, ['parsed', 'buffer:SELECT 1', 'flush']);
+    assert.deepEqual(send('SELECT 1', [1]).calls, ['buffer:SELECT 1', 'flush']);
   });
 });

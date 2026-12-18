@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import Proxy from '../tools/proxy.js';
-import { createConnection, createPool, isDeno, isMaxscale, utf8Collation } from '../base.js';
+import { createConnection, createPool, isDeno, isMaxscale } from '../base.js';
 import { baseConfig } from '../conf.js';
 import winston from 'winston';
 import * as basePromise from '../../promise.js';
@@ -313,7 +313,6 @@ describe.concurrent('Pool', () => {
   }, 20000);
 
   test('pool escape', async ({ skip }) => {
-    if (!utf8Collation()) return skip();
     const pool = createPool({ connectionLimit: 1 });
     const pool2 = createPool({ connectionLimit: 1, arrayParenthesis: true });
     await new Promise((resolve) => {

@@ -280,58 +280,6 @@ describe.sequential(
       });
     };
 
-    const simpleBatchEncodingCP1251 = (useCompression, useBulk, timezone, resolve, reject) => {
-      const conn = base.createCallbackConnection({
-        compress: useCompression,
-        bulk: useBulk,
-        collation: 'CP1251_GENERAL_CI'
-      });
-      conn.connect(function (err) {
-        if (err) return reject(err);
-        conn.query('DROP TABLE IF EXISTS simpleBatchCallCP1251');
-        conn.query('CREATE TABLE simpleBatchCallCP1251(t varchar(128), id int) CHARSET utf8mb4');
-        conn.query('FLUSH TABLES');
-        conn.beginTransaction(() => {
-          conn.batch(
-            { sql: 'INSERT INTO `simpleBatchCallCP1251` values (?, ?)', fullResult: false },
-            [
-              ['john', 2],
-              ['©°', 3]
-            ],
-            (err, res) => {
-              assert.equal(res.affectedRows, 2);
-              conn.query('select * from `simpleBatchCallCP1251`', (err, res) => {
-                if (err) {
-                  return conn.end(() => {
-                    reject(err);
-                  });
-                }
-                assert.deepEqual(res, [
-                  { id: 2, t: 'john' },
-                  { id: 3, t: '©°' }
-                ]);
-                conn.query('DROP TABLE simpleBatchCallCP1251', (err, res) => {
-                  if (err) return reject(err);
-                  conn.end(() => {
-                    resolve();
-                  });
-                });
-              });
-            }
-          );
-        });
-
-        conn.query({ sql: 'select 2', bigIntAsNumber: true }, (err, rows) => {
-          if (err) {
-            return conn.end(() => {
-              reject(err);
-            });
-          }
-          assert.deepEqual(rows, [{ 2: 2 }]);
-        });
-      });
-    };
-
     const simpleBatchErrorMsg = (compression, useBulk, resolve, reject) => {
       const conn = base.createCallbackConnection({ trace: true, bulk: useBulk });
       conn.connect(function (err) {
@@ -894,7 +842,6 @@ describe.sequential(
       const useCompression = false;
       test('simple batch, local date', async ({ skip }) => {
         // https://jira.mariadb.org/browse/XPT-12
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, true, 'local', resolve, reject);
@@ -941,16 +888,9 @@ describe.sequential(
       });
 
       test('simple batch offset date', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, true, timezoneParam, resolve, reject);
-        });
-      });
-
-      test('simple batch encoding CP1251', async ({ skip }) => {
-        await new Promise((resolve, reject) => {
-          simpleBatchEncodingCP1251(useCompression, true, 'local', resolve, reject);
         });
       });
 
@@ -982,7 +922,6 @@ describe.sequential(
       }, 360000);
 
       test('batch with streams', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         await new Promise((resolve, reject) => {
           batchWithStream(useCompression, true, resolve, reject);
         });
@@ -999,7 +938,6 @@ describe.sequential(
       const useCompression = true;
 
       test('simple batch, local date', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, true, 'local', resolve, reject);
@@ -1007,7 +945,6 @@ describe.sequential(
       });
 
       test('simple batch offset date', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, true, timezoneParam, resolve, reject);
@@ -1035,7 +972,6 @@ describe.sequential(
       }, 360000);
 
       test('batch with streams', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         await new Promise((resolve, reject) => {
           batchWithStream(useCompression, true, resolve, reject);
         });
@@ -1093,7 +1029,6 @@ describe.sequential(
         );
       }
       test('simple batch, local date', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, false, 'local', resolve, reject);
@@ -1193,7 +1128,6 @@ describe.sequential(
       });
 
       test('simple batch offset date', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, false, timezoneParam, resolve, reject);
@@ -1213,7 +1147,6 @@ describe.sequential(
       });
 
       test('batch with streams', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         await new Promise((resolve, reject) => {
           batchWithStream(useCompression, false, resolve, reject);
         });
@@ -1230,7 +1163,6 @@ describe.sequential(
       const useCompression = true;
 
       test('simple batch, local date', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, false, 'local', resolve, reject);
@@ -1238,7 +1170,6 @@ describe.sequential(
       });
 
       test('simple batch offset date', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) return skip();
         await new Promise((resolve, reject) => {
           simpleBatch(useCompression, false, timezoneParam, resolve, reject);
@@ -1258,7 +1189,6 @@ describe.sequential(
       });
 
       test('batch with streams', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         await new Promise((resolve, reject) => {
           batchWithStream(useCompression, false, resolve, reject);
         });
@@ -1292,7 +1222,6 @@ describe.sequential(
       });
 
       test('batch with streams', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         await new Promise((resolve, reject) => {
           streamNamedPlaceHolders(true, resolve, reject);
         });
@@ -1325,7 +1254,6 @@ describe.sequential(
       });
 
       test('batch with streams', async ({ skip }) => {
-        if (!base.utf8Collation()) return skip();
         await new Promise((resolve, reject) => {
           streamNamedPlaceHolders(false, resolve, reject);
         });

@@ -1,7 +1,6 @@
 {
   "imports": {
     "denque": "npm:denque@2.1.0",
-    "iconv-lite": "npm:iconv-lite@0.6.3",
     "lru-cache": "npm:lru-cache@10.4.3",
     "winston": "npm:winston@3.17.0",
     "benchmark": "npm:benchmark@2.1.4",

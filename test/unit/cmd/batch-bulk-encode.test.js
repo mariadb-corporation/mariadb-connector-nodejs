@@ -7,7 +7,6 @@ import { assert, describe, test } from 'vitest';
 import EventEmitter from 'node:events';
 import BatchBulk from '../../../lib/cmd/batch-bulk.js';
 import PacketOutputStream from '../../../lib/io/packet-output-stream.js';
-import Collations from '../../../lib/const/collations.js';
 import * as FieldType from '../../../lib/const/field-type.js';
 import * as Capabilities from '../../../lib/const/capabilities.js';
 
@@ -20,7 +19,6 @@ describe('batch bulk values encoding', () => {
   // packets sent for those rows, without their 4 bytes header
   const send = (values, utcDates = false, maxAllowedPacket = 16777216) => {
     const opts = Object.assign(new EventEmitter(), {
-      collation: Collations.fromCharset('utf8mb4'),
       debug: false,
       maxAllowedPacket,
       logger: {},

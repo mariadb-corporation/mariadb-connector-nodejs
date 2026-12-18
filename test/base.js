@@ -6,7 +6,6 @@
 import * as basePromise from '../promise.js';
 import * as baseCallback from '../callback.js';
 import Conf from './conf.js';
-import Collation from '../lib/const/collations.js';
 
 //*****************************************************************
 // create test connection with default test options + param
@@ -92,13 +91,6 @@ export function createCallbackConnection(opts) {
 export function createPoolCallback(opts) {
   const poolOptionTemp = Object.assign({}, Conf.baseConfig, opts);
   return baseCallback.createPool(poolOptionTemp);
-}
-
-export function utf8Collation() {
-  const collationString = Conf.baseConfig.collation;
-  if (!collationString) return true;
-  const collation = Collation.fromName(collationString.toUpperCase());
-  return collation.charset === 'utf8' || collation.charset === 'utf8mb4';
 }
 
 export function getHostSuffix() {

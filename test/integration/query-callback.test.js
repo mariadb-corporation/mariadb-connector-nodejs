@@ -3,7 +3,7 @@
 
 'use strict';
 
-import { createConnection, createCallbackConnection, utf8Collation } from '../base.js';
+import { createConnection, createCallbackConnection } from '../base.js';
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
 import Conf from '../conf.js';
 
@@ -404,7 +404,6 @@ describe.concurrent('basic query callback', () => {
   });
 
   test('escape validation', async ({ skip }) => {
-    if (!utf8Collation()) return skip();
     const conn = createCallbackConnection();
     await new Promise((resolve, reject) => {
       conn.connect((err) => {

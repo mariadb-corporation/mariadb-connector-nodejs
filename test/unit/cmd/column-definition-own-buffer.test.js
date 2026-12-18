@@ -6,7 +6,7 @@
 import { assert, describe, test } from 'vitest';
 
 import ColumnDef from '../../../lib/cmd/column-definition.js';
-import Packet from '../../../lib/io/packet-node-encoded.js';
+import Packet from '../../../lib/io/packet.js';
 import * as FieldType from '../../../lib/const/field-type.js';
 
 // A column reads its names when asked, from the buffer received from the socket. Columns of a prepared statement

@@ -7,7 +7,7 @@ import Collations from '../../lib/const/collations.js';
 import * as FieldType from '../../lib/const/field-type.js';
 import Conf from '../conf.js';
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
-import { createConnection, utf8Collation } from '../base.js';
+import { createConnection } from '../base.js';
 import { Types, TypeNumbers } from '../../promise.js';
 
 describe.concurrent('metadata', () => {
@@ -108,10 +108,8 @@ const validateResults = function (rows) {
   assert.equal(rows.meta[1].orgTable(), 'metadatatable');
   assert.equal(rows.meta[1].name(), 't1');
   assert.equal(rows.meta[1].orgName(), 't');
-  if (utf8Collation()) {
-    assert.equal(rows.meta[1].collation.maxLength, 4);
-    assert.equal(rows.meta[1].columnLength, 128);
-  }
+  assert.equal(rows.meta[1].collation.maxLength, 4);
+  assert.equal(rows.meta[1].columnLength, 128);
   assert.equal(rows.meta[1].columnType, FieldType.VAR_STRING);
 
   assert.equal(rows.meta[2].db(), Conf.baseConfig.database);

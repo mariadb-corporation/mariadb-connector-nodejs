@@ -6,7 +6,6 @@
 import * as Utils from '../../../lib/misc/utils.js';
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
 import ConnOptions from '../../../lib/config/connection-options.js';
-import Collations from '../../../lib/const/collations.js';
 import ConnectionInformation from '../../../lib/misc/connection-information.js';
 
 describe.concurrent('utils', () => {
@@ -208,7 +207,6 @@ describe.concurrent('utils', () => {
   test('escapeParameters', () => {
     const opt = new ConnOptions();
     const info = new ConnectionInformation(opt);
-    info.collation = Collations.fromCharset('big5');
     assert.equal("_binary'test'", Utils.escape(opt, info, Buffer.from('test')));
   });
 });

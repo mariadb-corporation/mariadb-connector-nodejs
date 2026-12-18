@@ -7,7 +7,6 @@ import { assert, describe, test } from 'vitest';
 import EventEmitter from 'node:events';
 import Execute from '../../../lib/cmd/execute.js';
 import PacketOutputStream from '../../../lib/io/packet-output-stream.js';
-import Collations from '../../../lib/const/collations.js';
 
 // COM_STMT_EXECUTE has a null bitmap after its 10 bytes header: one bit for each parameter, set when
 // the parameter is null, on (number of parameters + 7) / 8 bytes. It is followed by the 'send type' flag.
@@ -15,7 +14,6 @@ describe('execute null bitmap', () => {
   // packet sent for those values, without its 4 bytes header
   const send = (values) => {
     const opts = Object.assign(new EventEmitter(), {
-      collation: Collations.fromCharset('utf8mb4'),
       debug: false,
       maxAllowedPacket: 16777216,
       logger: {}

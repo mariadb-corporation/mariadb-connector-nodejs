@@ -7,7 +7,7 @@ import Collations from '../../lib/const/collations.js';
 import Conf from '../conf.js';
 import Connection from '../../lib/connection.js';
 import ConnOptions from '../../lib/config/connection-options.js';
-import { isMaxscale, getHostSuffix, createConnection, createCallbackConnection, utf8Collation } from '../base.js';
+import { isMaxscale, getHostSuffix, createConnection, createCallbackConnection } from '../base.js';
 import { expect, assert, describe, test, beforeAll, afterAll } from 'vitest';
 
 import dns from 'node:dns';
@@ -31,10 +31,6 @@ describe.concurrent('connection', () => {
     await connectWithAttributes(true);
   });
 
-  test('with basic connection attributes non node.js encoding', async () => {
-    await connectWithAttributes(true, 'big5');
-  });
-
   test('with small connection attributes', async () => {
     await connectWithAttributes({ par1: 'bouh', par2: 'bla' });
   });
@@ -44,25 +40,14 @@ describe.concurrent('connection', () => {
     await connectWithAttributes({ par1: 'bouh', par2: mediumAttribute });
   });
 
-  async function connectWithAttributes(attr, charset) {
-    const conn = await createConnection({ connectAttributes: attr, charset: charset });
+  async function connectWithAttributes(attr) {
+    const conn = await createConnection({ connectAttributes: attr });
     const rows = await conn.query("SELECT '1' as '1'");
     assert.deepEqual(rows, [{ 1: '1' }]);
     assert.equal(rows.meta[0].name(), '1');
     assert.equal(rows.meta[0].orgName(), '');
     await conn.end();
   }
-
-  test('connection attributes with encoding not supported by node.js', async () => {
-    const mediumAttribute = Buffer.alloc(500, 'a').toString();
-    const conn = await createConnection({
-      connectAttributes: { par1: 'bouh', par2: mediumAttribute },
-      collation: 'BIG5_CHINESE_CI'
-    });
-    const rows = await conn.query("SELECT '1'");
-    assert.deepEqual(rows, [{ 1: '1' }]);
-    await conn.end();
-  });
 
   test('multiple connection.connect() with callback', async () => {
     const conn = createCallbackConnection();
@@ -606,7 +591,6 @@ describe.concurrent('connection', () => {
       //session tracking not implemented
       return skip();
     }
-    if (!utf8Collation()) return skip();
 
     const conn = await createConnection();
     if (
@@ -619,13 +603,13 @@ describe.concurrent('connection', () => {
           "'autocommit, character_set_client, character_set_connection, character_set_results, time_zone'"
       );
     }
-    // assert.equal(conn.__tests.getCollation(), Collations.fromName('UTF8MB4_UNICODE_CI'));
-    await conn.query("SET time_zone = '+00:00', character_set_client = cp850");
-    //encoding supported by iconv.js, but not by node.js
-    assert.equal(conn.__tests.getCollation(), Collations.fromName('CP850_GENERAL_CI'));
-    await conn.query("SET character_set_client = latin1, time_zone = '+01:00'");
-    //encoding supported by node.js
-    assert.equal(conn.__tests.getCollation(), Collations.fromName('LATIN1_SWEDISH_CI'));
+    assert.equal(conn.__tests.getCollation().maxLength, 4);
+    await conn.query("SET time_zone = '+00:00', character_set_client = utf8mb3");
+    assert.equal(conn.__tests.getCollation(), Collations.fromCharset('utf8mb3'));
+    assert.equal(conn.__tests.getCollation().maxLength, 3);
+    await conn.query("SET character_set_client = utf8mb4, time_zone = '+01:00'");
+    assert.equal(conn.__tests.getCollation(), Collations.fromCharset('utf8mb4'));
+    assert.equal(conn.__tests.getCollation().maxLength, 4);
     await conn.end();
   });
 
@@ -840,9 +824,11 @@ describe.concurrent('connection', () => {
       //session tracking not implemented
       return skip();
     }
-    const con = await createConnection({ charset: 'latin7' });
+    const con = await createConnection();
+    assert.equal(con.info.collation.maxLength, 4);
     await con.query('set names utf8mb3');
-    assert.isTrue(con.info.collation.charset.includes('utf8'), con.info.collation.charset);
+    assert.isTrue(con.info.collation.isUtf8(), con.info.collation.name);
+    assert.equal(con.info.collation.maxLength, 3);
     await con.end();
   });
 
@@ -955,7 +941,6 @@ describe.concurrent('connection', () => {
         //session tracking not implemented
         return skip();
       }
-      if (!utf8Collation()) return skip();
       await shareConn.query('set global disconnect_on_expired_password= ON');
 
       await shareConn.query("DROP USER IF EXISTS 'jeffrey2'" + getHostSuffix());
@@ -990,7 +975,6 @@ describe.concurrent('connection', () => {
         //session tracking not implemented
         return skip();
       }
-      if (!utf8Collation()) return skip();
       shareConn.query("DROP USER IF EXISTS 'jeffrey'" + getHostSuffix());
       shareConn.query('set global disconnect_on_expired_password= ON');
       shareConn.query(

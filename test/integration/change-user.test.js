@@ -131,19 +131,26 @@ describe.concurrent('change user', () => {
     });
   });
 
-  test('wrong charset', async ({ skip }) => {
+  test('charset option, or collation of another charset than UTF-8, is ignored', async ({ skip }) => {
     if (!shareConn.info.isMariaDB()) return skip();
     if (isMaxscale(shareConn)) return skip();
-    const conn = await createConnection();
+    const warnings = [];
+    const conn = await createConnection({ logger: { warning: (msg) => warnings.push(msg) } });
     try {
-      await conn.changeUser({
-        user: 'ChangeUser',
-        password: 'm1P4ssw0@rd',
-        charset: 'wrong'
-      });
-      throw new Error('must have thrown error!');
-    } catch (err) {
-      assert(err.message.includes('Unknown charset'));
+      for (const opts of [{ charset: 'big5' }, { charset: 'wrong' }, { collation: 'BIG5_CHINESE_CI' }]) {
+        await conn.changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd', ...opts });
+        const res = await conn.query('SELECT @@character_set_client AS cs, @@collation_connection AS c');
+        assert.equal(res[0].cs, 'utf8mb4');
+        assert.isTrue(res[0].c.startsWith('utf8mb4_'), res[0].c);
+        assert.isTrue(conn.info.collation.isUtf8());
+      }
+      assert.deepEqual(warnings, [
+        "warning: option 'charset' is ignored ('big5'): connector exchanges in utf8mb4 only.",
+        "warning: option 'charset' is ignored ('wrong'): connector exchanges in utf8mb4 only.",
+        "warning: collation 'BIG5_CHINESE_CI' is ignored, not being a collation of utf8mb4: " +
+          'connector exchanges in utf8mb4 only.'
+      ]);
+    } finally {
       await conn.end();
     }
   });
@@ -201,7 +208,29 @@ describe.concurrent('change user', () => {
       });
       throw new Error('must have thrown error!');
     } catch (err) {
-      assert(err.message.includes("Unknown collation 'WRONG_COLLATION'"));
+      assert(err.message.includes("Unknown collation 'wrong_collation'"));
+      conn.end();
+    }
+  });
+
+  test('wrong collation using callback', async ({ skip }) => {
+    if (!shareConn.info.isMariaDB()) return skip();
+    if (isMaxscale(shareConn)) return skip();
+    const conn = createCallbackConnection();
+    await new Promise((resolve, reject) => conn.connect((err) => (err ? reject(err) : resolve())));
+    try {
+      // error is given to the callback, and not thrown by the call
+      const err = await new Promise((resolve) => {
+        conn.changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd', collation: 'wrong_collation' }, resolve);
+      });
+      assert.isTrue(err instanceof RangeError, String(err));
+      assert.include(err.message, "Unknown collation 'wrong_collation'");
+      // connection is still usable, with the same user
+      const rows = await new Promise((resolve, reject) => {
+        conn.query('SELECT 1 AS a', (err, rows) => (err ? reject(err) : resolve(rows)));
+      });
+      assert.deepEqual(rows, [{ a: 1 }]);
+    } finally {
       conn.end();
     }
   });
@@ -301,17 +330,17 @@ describe.concurrent('change user', () => {
       logger: { network: (msg) => exchanges.push(msg.substring(0, 3)), query: () => {}, error: () => {} }
     });
     try {
-      for (const opts of [{ collation: 'wrong_collation' }, { charset: 'wrong_charset' }]) {
-        const err = await conn.changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd', ...opts }).then(
+      const err = await conn
+        .changeUser({ user: 'ChangeUser', password: 'm1P4ssw0@rd', collation: 'wrong_collation' })
+        .then(
           () => null,
           (e) => e
         );
-        assert.isTrue(err instanceof RangeError, String(err));
-        exchanges.length = 0;
-        await Promise.all([conn.query('SELECT SLEEP(0.1)'), conn.query('SELECT 1')]);
-        // both requests are sent before the first answer
-        assert.deepEqual(exchanges.slice(0, 3), ['==>', '==>', '<=='], opts);
-      }
+      assert.isTrue(err instanceof RangeError, String(err));
+      exchanges.length = 0;
+      await Promise.all([conn.query('SELECT SLEEP(0.1)'), conn.query('SELECT 1')]);
+      // both requests are sent before the first answer
+      assert.deepEqual(exchanges.slice(0, 3), ['==>', '==>', '<==']);
     } finally {
       await conn.end();
     }
@@ -403,30 +432,6 @@ describe.concurrent('change user', () => {
       connectAttributes: true
     });
 
-    res = await conn.query('SELECT CURRENT_USER');
-    user = res[0]['CURRENT_USER'];
-    assert.equal(user, 'ChangeUser2' + getHostSuffix().replaceAll("'", ''));
-    await conn.end();
-  });
-
-  test('basic change user using promise non node.js encoding', async ({ skip }) => {
-    if (!shareConn.info.isMariaDB()) return skip();
-    if (isMaxscale(shareConn)) return skip();
-    const conn = await createConnection();
-    await conn.changeUser({
-      user: 'ChangeUser',
-      password: 'm1P4ssw0@rd',
-      connectAttributes: { par1: 'bouh', par2: 'bla' },
-      charset: 'big5'
-    });
-    let res = await conn.query('SELECT CURRENT_USER');
-    let user = res[0]['CURRENT_USER'];
-    assert.equal(user, 'ChangeUser' + getHostSuffix().replaceAll("'", ''));
-    await conn.changeUser({
-      user: 'ChangeUser2',
-      password: 'm1SecondP@rd',
-      connectAttributes: true
-    });
     res = await conn.query('SELECT CURRENT_USER');
     user = res[0]['CURRENT_USER'];
     assert.equal(user, 'ChangeUser2' + getHostSuffix().replaceAll("'", ''));

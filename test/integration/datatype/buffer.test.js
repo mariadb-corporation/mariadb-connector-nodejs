@@ -3,7 +3,7 @@
 
 'use strict';
 
-import { createConnection, utf8Collation } from '../../base.js';
+import { createConnection } from '../../base.js';
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
 import Conf from '../../conf.js';
 
@@ -34,11 +34,8 @@ describe.concurrent('buffer', () => {
   const hex = buf.toString('hex').toUpperCase();
 
   test('buffer escape', async function () {
-    const buf = Buffer.from(utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
-    assert.equal(
-      shareConn.escape(buf),
-      utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
-    );
+    const buf = Buffer.from("let's r\0cks\n😊 🤘");
+    assert.equal(shareConn.escape(buf), "_binary'let''s r\\0cks\\n😊 🤘'");
     await shareConn.query('DROP TABLE IF EXISTS BufEscape');
     await shareConn.query('CREATE TABLE BufEscape(b blob)');
     let rows = await shareConn.query(' SELECT ' + shareConn.escape(buf) + ' t');
@@ -50,11 +47,8 @@ describe.concurrent('buffer', () => {
   });
 
   test('buffer escape binary', async function () {
-    const buf = Buffer.from(utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
-    assert.equal(
-      shareConn.escape(buf),
-      utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
-    );
+    const buf = Buffer.from("let's r\0cks\n😊 🤘");
+    assert.equal(shareConn.escape(buf), "_binary'let''s r\\0cks\\n😊 🤘'");
     await shareConn.query('DROP TABLE IF EXISTS BufEscape2');
     await shareConn.query('CREATE TABLE BufEscape2(b blob)');
     let rows = await shareConn.query(' SELECT ' + shareConn.escape(buf) + ' t');
@@ -68,10 +62,6 @@ describe.concurrent('buffer', () => {
   });
 
   test('text multi bytes characters', async ({ skip }) => {
-    if (!utf8Collation()) {
-      skip();
-      return;
-    }
     const toInsert1 = '\u00D8bbcdefgh\njklmn"';
     const toInsert2 = '\u00D8abcdefgh\njklmn"';
 
@@ -87,10 +77,6 @@ describe.concurrent('buffer', () => {
   });
 
   test('text multi bytes characters binary', async ({ skip }) => {
-    if (!utf8Collation()) {
-      skip();
-      return;
-    }
     const toInsert1 = '\u00D8bbcdefgh\njklmn"';
     const toInsert2 = '\u00D8abcdefgh\njklmn"';
 

@@ -6,7 +6,6 @@
 import { assert, describe, test } from 'vitest';
 import EventEmitter from 'node:events';
 import PacketOutputStream from '../../../lib/io/packet-output-stream.js';
-import Collations from '../../../lib/const/collations.js';
 
 // The socket has what is sent without copy: those bytes are never written again. What follows them in the buffer
 // is used for the next packets, a new buffer being allocated only when less than 256 bytes remain.
@@ -14,7 +13,6 @@ import Collations from '../../../lib/const/collations.js';
 describe('packet output stream flush', () => {
   const makeOut = (debug) => {
     const opts = Object.assign(new EventEmitter(), {
-      collation: Collations.fromIndex(224),
       debug,
       debugLen: 16,
       maxAllowedPacket: 16777216,

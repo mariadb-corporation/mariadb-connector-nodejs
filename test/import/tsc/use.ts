@@ -4,13 +4,7 @@
 // Type-only smoke test: exercise the public type surface in the shapes that
 // broke under TS Node16 / NodeNext / Bundler in issue #346.
 
-import mariadb, {
-  createConnection as mdCreateConnection,
-  Connection,
-  Pool,
-  PoolConfig,
-  Types
-} from 'mariadb';
+import mariadb, { createConnection as mdCreateConnection, Connection, Pool, PoolConfig, Types } from 'mariadb';
 import * as mariadbNs from 'mariadb';
 
 const cfg: PoolConfig = { host: 'localhost', port: 3306 };

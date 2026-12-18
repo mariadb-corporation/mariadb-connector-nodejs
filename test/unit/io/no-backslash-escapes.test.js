@@ -6,7 +6,6 @@
 import { assert, describe, test } from 'vitest';
 import EventEmitter from 'node:events';
 import PacketOutputStream from '../../../lib/io/packet-output-stream.js';
-import Collations from '../../../lib/const/collations.js';
 import * as Utils from '../../../lib/misc/utils.js';
 import * as ServerStatus from '../../../lib/const/server-status.js';
 import ConnOptions from '../../../lib/config/connection-options.js';
@@ -23,9 +22,8 @@ import ConnectionInformation from '../../../lib/misc/connection-information.js';
 
 const NBE = ServerStatus.STATUS_NO_BACKSLASH_ESCAPES;
 
-function makeOut(charset, status) {
+function makeOut(status) {
   const opts = Object.assign(new EventEmitter(), {
-    collation: Collations.fromCharset(charset),
     debug: false,
     maxAllowedPacket: 16777216
   });
@@ -34,90 +32,79 @@ function makeOut(charset, status) {
   return out;
 }
 
-function escapedString(charset, status, str) {
-  const out = makeOut(charset, status);
+function escapedString(status, str) {
+  const out = makeOut(status);
   const start = out.pos;
   out.writeStringEscapeQuote(str);
   return out.buf.subarray(start, out.pos).toString('latin1');
 }
 
-function escapedBuffer(charset, status, buf) {
-  const out = makeOut(charset, status);
+function escapedBuffer(status, buf) {
+  const out = makeOut(status);
   const start = out.pos;
   out.writeBufferEscape(buf);
   return out.buf.subarray(start, out.pos).toString('latin1');
 }
 
 describe('NO_BACKSLASH_ESCAPES escaping', () => {
-  // utf8 uses writeUtf8StringEscapeQuote, latin1 writeDefaultStringEscapeQuote
-  ['utf8mb4', 'latin1'].forEach((charset) => {
-    test(`${charset}: quote is doubled, backslash left alone`, () => {
-      assert.equal(escapedString(charset, NBE, "a'b"), "'a''b'");
-      assert.equal(escapedString(charset, NBE, 'a\\b'), "'a\\b'");
-      assert.equal(escapedString(charset, NBE, "a\\'b"), "'a\\''b'");
-    });
+  test('quote is doubled, backslash left alone', () => {
+    assert.equal(escapedString(NBE, "a'b"), "'a''b'");
+    assert.equal(escapedString(NBE, 'a\\b'), "'a\\b'");
+    assert.equal(escapedString(NBE, "a\\'b"), "'a\\''b'");
+  });
 
-    test(`${charset}: default mode doubles the quote too, and escapes the backslash`, () => {
-      assert.equal(escapedString(charset, 0, "a'b"), "'a''b'");
-      assert.equal(escapedString(charset, 0, 'a\\b'), "'a\\\\b'");
-      assert.equal(escapedString(charset, 0, "a\\'b"), "'a\\\\''b'");
-      assert.equal(escapedString(charset, 0, 'a\0b'), "'a\\\0b'");
-    });
+  test('default mode doubles the quote too, and escapes the backslash', () => {
+    assert.equal(escapedString(0, "a'b"), "'a''b'");
+    assert.equal(escapedString(0, 'a\\b'), "'a\\\\b'");
+    assert.equal(escapedString(0, "a\\'b"), "'a\\\\''b'");
+    assert.equal(escapedString(0, 'a\0b'), "'a\\\0b'");
+  });
 
-    test(`${charset}: a quote is never backslash-escaped, whatever the mode`, () => {
-      for (const status of [0, NBE]) {
-        for (const str of ["'", "''", "x' OR 1=1 -- ", "\\' OR 1=1 -- ", "a'".repeat(40), "'" + 'a'.repeat(40) + "'"]) {
-          const body = escapedString(charset, status, str).slice(1, -1);
-          // every quote of the literal body is part of a doubled pair
-          assert.equal(body.replace(/''/g, '').indexOf("'"), -1, JSON.stringify(str));
-          assert.equal(body.split("''").length - 1, str.split("'").length - 1, JSON.stringify(str));
-        }
+  test('a quote is never backslash-escaped, whatever the mode', () => {
+    for (const status of [0, NBE]) {
+      for (const str of ["'", "''", "x' OR 1=1 -- ", "\\' OR 1=1 -- ", "a'".repeat(40), "'" + 'a'.repeat(40) + "'"]) {
+        const body = escapedString(status, str).slice(1, -1);
+        // every quote of the literal body is part of a doubled pair
+        assert.equal(body.replace(/''/g, '').indexOf("'"), -1, JSON.stringify(str));
+        assert.equal(body.split("''").length - 1, str.split("'").length - 1, JSON.stringify(str));
       }
-    });
+    }
+  });
 
-    test(`${charset}: escaped for backslash escapes, one literal for a server in NO_BACKSLASH_ESCAPES mode`, () => {
-      // SET sql_mode=...NO_BACKSLASH_ESCAPES pipelined just before the query
-      assert.equal(escapedString(charset, 0, "x' OR 1=1 -- "), "'x'' OR 1=1 -- '");
-    });
+  test('escaped for backslash escapes, one literal for a server in NO_BACKSLASH_ESCAPES mode', () => {
+    // SET sql_mode=...NO_BACKSLASH_ESCAPES pipelined just before the query
+    assert.equal(escapedString(0, "x' OR 1=1 -- "), "'x'' OR 1=1 -- '");
+  });
 
-    test(`${charset}: injection payload cannot close the literal`, () => {
-      // a bare quote would end the literal and let "OR 1=1 --" be parsed as SQL
-      const escaped = escapedString(charset, NBE, "x' OR 1=1 -- ");
-      assert.equal(escaped, "'x'' OR 1=1 -- '");
-      // every quote inside the literal body must be part of a doubled pair
-      const body = escaped.slice(1, -1);
-      assert.notMatch(body, /(^|[^'])'([^']|$)/);
-    });
+  test('injection payload cannot close the literal', () => {
+    // a bare quote would end the literal and let "OR 1=1 --" be parsed as SQL
+    const escaped = escapedString(NBE, "x' OR 1=1 -- ");
+    assert.equal(escaped, "'x'' OR 1=1 -- '");
+    // every quote inside the literal body must be part of a doubled pair
+    const body = escaped.slice(1, -1);
+    assert.notMatch(body, /(^|[^'])'([^']|$)/);
   });
 
   test('long string (buffer path) is escaped with doubled quotes', () => {
     const long = "z'".repeat(5000);
-    const escaped = escapedString('utf8mb4', NBE, long);
+    const escaped = escapedString(NBE, long);
     assert.equal(escaped.indexOf("''"), 2);
     assert.notInclude(escaped, "\\'");
   });
 
   test('buffer parameter: quote doubled, backslash untouched', () => {
-    assert.equal(escapedBuffer('latin1', NBE, Buffer.from("a'b\\c")), "a''b\\c");
+    assert.equal(escapedBuffer(NBE, Buffer.from("a'b\\c")), "a''b\\c");
   });
 
   test('buffer parameter, default mode: quote doubled, backslash escaped', () => {
-    assert.equal(escapedBuffer('latin1', 0, Buffer.from("a'b\\c")), "a''b\\\\c");
-    assert.equal(escapedBuffer('utf8mb4', 0, Buffer.from("a'b\\c\0")), "a''b\\\\c\\\0");
-  });
-
-  test('multi-byte charset, default mode: quote doubled, lone head escaped', () => {
-    // 0xa4 0x27 is not a big5 character: the head is escaped alone, the quote doubled
-    assert.equal(escapedBuffer('big5', 0, Buffer.from([0xa4, 0x27, 0x41])), "\\¤''A");
-    // 0xa4 0x5c is a big5 character, copied as is
-    assert.equal(escapedBuffer('big5', 0, Buffer.from([0xa4, 0x5c, 0x27])), "¤\\''");
-    assert.equal(escapedString('big5', 0, "a'b\\c"), "'a''b\\\\c'");
+    assert.equal(escapedBuffer(0, Buffer.from("a'b\\c")), "a''b\\\\c");
+    assert.equal(escapedBuffer(0, Buffer.from("a'b\\c\0")), "a''b\\\\c\\\0");
   });
 
   test('buffer larger than the buffer: quote doubled in both modes', () => {
     const buf = Buffer.from("z'".repeat(9000000));
     for (const status of [0, NBE]) {
-      const out = makeOut('utf8mb4', status);
+      const out = makeOut(status);
       const chunks = [];
       out.setStream({ writeBuf: (b) => chunks.push(Buffer.from(b)), flush: () => {} });
       out.startPacket({ sequenceNo: -1, compressSequenceNo: -1 });
@@ -128,14 +115,6 @@ describe('NO_BACKSLASH_ESCAPES escaping', () => {
       assert.equal(sent.length, buf.length * 1.5);
       assert.equal(sent.replace(/z''/g, ''), '');
     }
-  });
-
-  test('multi-byte charset: no backslash emitted, quote doubled', () => {
-    // 0xa4 is a big5 head byte; 0x5c would be its trail. No escape byte may be
-    // inserted, and the following quote must be doubled.
-    const escaped = escapedBuffer('big5', NBE, Buffer.from([0xa4, 0x27, 0x41]));
-    assert.notInclude(escaped, '\\');
-    assert.equal(escaped, "¤''A");
   });
 
   test('conn.escape() honours the flag', () => {

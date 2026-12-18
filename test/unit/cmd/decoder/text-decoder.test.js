@@ -6,7 +6,6 @@
 import { assert, describe, test } from 'vitest';
 
 import Packet from '../../../../lib/io/packet.js';
-import PacketNodeEncoded from '../../../../lib/io/packet-node-encoded.js';
 import * as FieldType from '../../../../lib/const/field-type.js';
 import * as Errors from '../../../../lib/misc/errors.js';
 import { parser } from '../../../../lib/cmd/decoder/text-decoder.js';
@@ -160,7 +159,7 @@ describe.concurrent('text-decoder JSON', () => {
   const decoder = parser({ columnType: FieldType.JSON }, {});
   const field = (str) => {
     const buf = Buffer.from(str);
-    return new PacketNodeEncoded('utf8').update(Buffer.concat([Buffer.from([buf.length]), buf]), 0, buf.length + 1);
+    return new Packet().update(Buffer.concat([Buffer.from([buf.length]), buf]), 0, buf.length + 1);
   };
 
   test('reports an invalid JSON value instead of throwing', () => {
@@ -192,7 +191,7 @@ describe.concurrent('text-decoder JSON', () => {
   });
 
   test('parses a null value', () => {
-    const packet = new PacketNodeEncoded('utf8').update(Buffer.from([0xfb]), 0, 1);
+    const packet = new Packet().update(Buffer.from([0xfb]), 0, 1);
     const result = decoder(packet, {}, () => {
       throw new Error('should not raise');
     });

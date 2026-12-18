@@ -4,7 +4,7 @@
 'use strict';
 
 import Conf from '../conf.js';
-import { createConnection, createPoolCallback, utf8Collation, isMaxscale, isDeno } from '../base.js';
+import { createConnection, createPoolCallback, isMaxscale, isDeno } from '../base.js';
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
 
 describe.concurrent('Pool callback', () => {
@@ -374,7 +374,6 @@ describe.concurrent('Pool callback', () => {
 
   test('pool escape', async ({ skip }) => {
     if (isMaxscale(shareConn)) return skip();
-    if (!utf8Collation()) return skip();
     const pool = createPoolCallback({ connectionLimit: 1 });
     const pool2 = createPoolCallback({ connectionLimit: 1, arrayParenthesis: true });
     await new Promise(function (resolve, reject) {

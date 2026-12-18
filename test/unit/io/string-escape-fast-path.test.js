@@ -6,7 +6,6 @@
 import { assert, describe, test } from 'vitest';
 import EventEmitter from 'node:events';
 import PacketOutputStream from '../../../lib/io/packet-output-stream.js';
-import Collations from '../../../lib/const/collations.js';
 import * as ServerStatus from '../../../lib/const/server-status.js';
 
 // A string parameter of 32 chars or more with nothing to escape is written by the native encoder,
@@ -18,7 +17,6 @@ const NBE_MODE = ServerStatus.STATUS_NO_BACKSLASH_ESCAPES;
 
 const makeOut = (status) => {
   const opts = Object.assign(new EventEmitter(), {
-    collation: Collations.fromIndex(224),
     debug: false,
     maxAllowedPacket: 16777216
   });
@@ -86,8 +84,8 @@ describe('string parameter escaping', () => {
       const nativeCalls = (str) => {
         const out = makeOut(status);
         let calls = 0;
-        const original = out.writeDefaultBufferString;
-        out.writeDefaultBufferString = function (s) {
+        const original = out.writeString;
+        out.writeString = function (s) {
           calls++;
           return original.call(this, s);
         };

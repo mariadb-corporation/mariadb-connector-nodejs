@@ -16,7 +16,6 @@ import {
   getHostSuffix,
   getEnv,
   createConnection,
-  utf8Collation,
   isWindows,
   isDeno
 } from '../base.js';
@@ -308,7 +307,6 @@ describe.concurrent('ssl', function () {
   test('ensure connection use SSL ', async ({ skip }) => {
     if (isMaxscale(shareConn)) return skip();
     if (!sslEnable) return skip();
-    if (!utf8Collation()) return skip();
     const conn = await createConnection({
       user: 'sslTestUser',
       password: 'ytoKS@led5',
@@ -322,7 +320,6 @@ describe.concurrent('ssl', function () {
   test('ensure connection use NOT SSL ', async ({ skip }) => {
     if (isMaxscale(shareConn)) return skip();
     if (!sslEnable) return skip();
-    if (!utf8Collation()) return skip();
     const conn = await createConnection({
       user: 'nosslTestUser',
       password: 'ytoKS@led5',
@@ -782,7 +779,6 @@ describe.concurrent('ssl', function () {
     if (isMaxscale(shareConn)) return skip();
     if (!sslEnable) return skip();
     if (!ca || !clientKey || !clientCert) return skip();
-    if (!utf8Collation()) return skip();
     const conn = await createConnection({
       user: 'X509testUser',
       password: 'éà@d684SQpl¨^',
@@ -802,7 +798,6 @@ describe.concurrent('ssl', function () {
     if (isMaxscale(shareConn)) return skip();
     if (!sslEnable) return skip();
     if (!ca || !clientKeystore) return skip();
-    if (!utf8Collation()) return skip();
 
     if (process) {
       const ver = process.version.substring(1).split('.');

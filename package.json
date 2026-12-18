@@ -33,7 +33,7 @@
   "private": false,
   "scripts": {
     "build": "npm run build:types && npm run build:cjs",
-    "build:cjs": "esbuild promise.js --bundle --minify --platform=node --format=cjs --target=node20 --external:denque --external:iconv-lite --external:lru-cache --outfile=dist/promise.cjs && esbuild callback.js --bundle --minify --platform=node --format=cjs --target=node20 --external:denque --external:iconv-lite --external:lru-cache --outfile=dist/callback.cjs",
+    "build:cjs": "esbuild promise.js --bundle --minify --platform=node --format=cjs --target=node20 --external:denque --external:lru-cache --outfile=dist/promise.cjs && esbuild callback.js --bundle --minify --platform=node --format=cjs --target=node20 --external:denque --external:lru-cache --outfile=dist/callback.cjs",
     "build:types": "node tools/generate-cts.js",
     "sbom": "node tools/generate-sbom.js",
     "sbom:validate": "node tools/validate-sbom.js",
@@ -94,7 +94,6 @@
     "@types/geojson": "^7946.0.16",
     "@types/node": ">=20",
     "denque": "^2.1.0",
-    "iconv-lite": "^0.7.2",
     "lru-cache": "^11.5.0"
   },
   "devDependencies": {

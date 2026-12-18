@@ -34,15 +34,15 @@ describe.concurrent('json', () => {
       return;
     }
     await testJsonInsertFormat(shareConn, false, true);
-    const con = await createConnection({ charset: 'latin7' });
+    const con = await createConnection();
     await testJsonInsertFormat(con, false, true);
     await con.end();
 
-    const con2 = await createConnection({ charset: 'latin7', jsonStrings: true });
+    const con2 = await createConnection({ jsonStrings: true });
     await testJsonInsertFormat(con2, true, true);
     await con2.end();
 
-    const con3 = await createConnection({ charset: 'latin7', jsonStrings: true, autoJsonMap: false });
+    const con3 = await createConnection({ jsonStrings: true, autoJsonMap: false });
     await testJsonInsertFormat(con3, true, false);
     await con3.end();
   });

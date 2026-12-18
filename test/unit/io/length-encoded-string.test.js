@@ -6,15 +6,13 @@
 import { assert, describe, test } from 'vitest';
 import EventEmitter from 'node:events';
 import PacketOutputStream from '../../../lib/io/packet-output-stream.js';
-import Collations from '../../../lib/const/collations.js';
 
 // A string parameter of the binary protocol is sent as its length in bytes, then its bytes.
 // When the buffer can contain the string for sure, it is encoded only once, the length being set afterwards:
 // on 1 byte below 251 bytes, on 3 bytes (0xfc + 2 bytes) up to 65535 bytes.
 describe('length encoded string', () => {
-  const makeOut = (charset) => {
+  const makeOut = () => {
     const opts = Object.assign(new EventEmitter(), {
-      collation: Collations.fromCharset(charset),
       debug: false,
       maxAllowedPacket: 16777216
     });
@@ -23,8 +21,8 @@ describe('length encoded string', () => {
     return out;
   };
 
-  const expected = (str, encoding) => {
-    const data = Buffer.from(str, encoding);
+  const expected = (str) => {
+    const data = Buffer.from(str);
     let header;
     if (data.length < 0xfb) {
       header = Buffer.from([data.length]);
@@ -37,8 +35,8 @@ describe('length encoded string', () => {
   };
 
   // what is sent for the string, written after `before` bytes and followed by a marker
-  const wire = (charset, str, before) => {
-    const out = makeOut(charset);
+  const wire = (str, before) => {
+    const out = makeOut();
     out.startPacket({ sequenceNo: -1, compressSequenceNo: -1 });
     out.writeBuffer(Buffer.alloc(before, 0x2a), 0, before);
     out.writeLengthEncodedString(str);
@@ -58,38 +56,30 @@ describe('length encoded string', () => {
   // enough room, room for the bytes but not for 3 bytes a char, and not enough room
   const positions = [0, 100, 15000, 16000, 16370];
 
-  const cases = {
-    utf8: ['abcdefghij', 'abcdéfghij', 'é', '中文', 'a中', '😀', 'a\ud800z', '\udc00'],
-    latin1: ['abcdefghij', 'abcdéfghij', 'éÿ'],
-    ascii: ['abcdefghij'],
-    binary: ['abcdéfghij'],
-    utf16le: ['abcdefghij', 'a中é', '😀']
-  };
+  const alphabets = ['abcdefghij', 'abcdéfghij', 'é', '中文', 'a中', '😀', 'a\ud800z', '\udc00'];
 
-  for (const [charset, alphabets] of Object.entries(cases)) {
-    test(`same bytes as the string encoded then prefixed by its length (${charset})`, () => {
-      for (const chars of alphabets) {
-        for (const len of lengths) {
-          const str = repeat(chars, len);
-          const exp = expected(str, charset);
-          for (const before of positions) {
-            const res = wire(charset, str, before);
-            assert.isTrue(res.equals(exp), `${JSON.stringify(chars)} length ${len} after ${before} bytes`);
-          }
+  test('same bytes as the string encoded then prefixed by its length', () => {
+    for (const chars of alphabets) {
+      for (const len of lengths) {
+        const str = repeat(chars, len);
+        const exp = expected(str);
+        for (const before of positions) {
+          const res = wire(str, before);
+          assert.isTrue(res.equals(exp), `${JSON.stringify(chars)} length ${len} after ${before} bytes`);
         }
       }
-    });
-  }
+    }
+  });
 
   test('length on 1 byte or 3 bytes according to the bytes, not to the chars', () => {
     // 250 bytes
-    assert.equal(wire('utf8', 'a'.repeat(250), 0)[0], 250);
-    assert.equal(wire('utf8', 'é'.repeat(125), 0)[0], 250);
+    assert.equal(wire('a'.repeat(250), 0)[0], 250);
+    assert.equal(wire('é'.repeat(125), 0)[0], 250);
     // 251 bytes and more
-    assert.deepEqual([...wire('utf8', 'a'.repeat(251), 0).subarray(0, 3)], [0xfc, 251, 0]);
-    assert.deepEqual([...wire('utf8', 'é'.repeat(126), 0).subarray(0, 3)], [0xfc, 252, 0]);
-    assert.deepEqual([...wire('utf8', '中'.repeat(84), 0).subarray(0, 3)], [0xfc, 252, 0]);
-    assert.deepEqual([...wire('utf8', '中'.repeat(21845), 0).subarray(0, 3)], [0xfc, 0xff, 0xff]);
-    assert.deepEqual([...wire('utf8', '中'.repeat(21846), 0).subarray(0, 4)], [0xfd, 0x02, 0x00, 0x01]);
+    assert.deepEqual([...wire('a'.repeat(251), 0).subarray(0, 3)], [0xfc, 251, 0]);
+    assert.deepEqual([...wire('é'.repeat(126), 0).subarray(0, 3)], [0xfc, 252, 0]);
+    assert.deepEqual([...wire('中'.repeat(84), 0).subarray(0, 3)], [0xfc, 252, 0]);
+    assert.deepEqual([...wire('中'.repeat(21845), 0).subarray(0, 3)], [0xfc, 0xff, 0xff]);
+    assert.deepEqual([...wire('中'.repeat(21846), 0).subarray(0, 4)], [0xfd, 0x02, 0x00, 0x01]);
   });
 });
