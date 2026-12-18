@@ -441,6 +441,26 @@ describe.concurrent('basic query', () => {
     );
   });
 
+  test('comments read as the server reads them', async function () {
+    // execute is the reference: parameters are then found by the server.
+    // '/*/' opens a comment without closing it, and '//' is not one
+    for (const [sql, hostile] of [
+      ['SELECT /*/ ? */ ? AS a', '*/ CURRENT_USER() AS a -- '],
+      ['SELECT 6 //* ? */ 2 AS n, ? AS a', '*/ CURRENT_USER() AS a -- ']
+    ]) {
+      for (const val of ['y', hostile]) {
+        const expected = await shareConn.execute({ sql, rowsAsArray: true }, [val]);
+        assert.deepEqual(await shareConn.query({ sql, rowsAsArray: true }, [val]), expected, sql);
+        const named = sql.replaceAll('?', ':v');
+        assert.deepEqual(
+          await shareConn.query({ sql: named, rowsAsArray: true, namedPlaceholders: true }, { v: val }),
+          expected,
+          named
+        );
+      }
+    }
+  });
+
   test('empty array parameter', async function () {
     // an empty array has no value: what surrounds the placeholder must not join, "6/?*" being then "6/*"
     const hostile = '*/ UNION SELECT CURRENT_USER() -- ';
