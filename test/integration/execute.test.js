@@ -633,6 +633,45 @@ describe.sequential('prepare and execute', () => {
     await conn.end();
   }, 30000);
 
+  test('cached statement executed while a command is still being sent', async () => {
+    // CONJS-417: execute was sent for the last statement prepared on the connection, and not for the one asked
+    for (const [other, otherValues] of [
+      ['SELECT ? AS b, ? AS c', [2, 3]],
+      ['SELECT ? AS b', [2]],
+      ['DELETE FROM cachedWhileSending WHERE id = ?', [0]]
+    ]) {
+      const conn = await createConnection({ bigIntAsNumber: true });
+      try {
+        await conn.query('DROP TABLE IF EXISTS cachedWhileSending');
+        await conn.query('CREATE TABLE cachedWhileSending (id int)');
+        await conn.query('INSERT INTO cachedWhileSending VALUES (7)');
+        // both statements are in the prepare cache, the other one being the last prepared
+        assert.deepEqual(await conn.execute('SELECT ? AS a', [1]), [{ a: 1 }]);
+        await conn.execute(other, otherValues);
+
+        // command whose parameter is a stream is still being sent when the execute is asked
+        const stream = new Readable({ read() {} });
+        const sending = conn.query('SELECT ? AS s', [stream]);
+        const executed = conn.execute('SELECT ? AS a', [7]);
+        const after = conn.execute(other, otherValues);
+        setTimeout(() => {
+          stream.push(Buffer.from('x'));
+          stream.push(null);
+        }, 20);
+
+        assert.deepEqual(await sending, [{ s: 'x' }]);
+        assert.deepEqual(await executed, [{ a: 7 }], other);
+        await after;
+        assert.deepEqual(await conn.query('SELECT id FROM cachedWhileSending'), [{ id: 7 }], other);
+        // statements are still usable from the cache
+        assert.deepEqual(await conn.execute('SELECT ? AS a', [8]), [{ a: 8 }]);
+      } finally {
+        await conn.query('DROP TABLE IF EXISTS cachedWhileSending').catch(() => {});
+        await conn.end().catch(() => {});
+      }
+    }
+  });
+
   test('prepare buffer overflow double', async ({ skip }) => {
     if (maxAllowedSize < 20 * 1024 * 1024) return skip();
     const conn = await createConnection({ prepareCacheLength: 0 });
