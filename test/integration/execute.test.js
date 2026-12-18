@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 
 import { baseConfig } from '../conf.js';
 import { assert, describe, test, beforeAll, afterAll, beforeEach } from 'vitest';
-import { createConnection } from '../base.js';
+import { createConnection, isMaxscale } from '../base.js';
 
 describe.sequential('prepare and execute', () => {
   let bigVal;
@@ -43,6 +43,26 @@ describe.sequential('prepare and execute', () => {
     await shareConn.query('TRUNCATE big_test_table');
     await shareConn.query('TRUNCATE big_test_table2');
   });
+
+  test('execute pipelined after a statement found in cache', async ({ skip }) => {
+    if (!shareConn.info.isMariaDB()) return skip();
+    if (isMaxscale(shareConn)) return skip();
+    const conn = await createConnection();
+    try {
+      // commands added during changeUser are sent one after the other's response: the third PREPARE finds
+      // the statement of the first one in cache, the last statement prepared being the second one
+      const changeUser = conn.changeUser({ user: baseConfig.user, password: baseConfig.password });
+      const results = Promise.all([
+        conn.execute({ sql: 'SELECT ? AS x', rowsAsArray: true }, [1]),
+        conn.execute({ sql: 'SELECT ? AS y, 0 AS w', rowsAsArray: true }, [2]),
+        conn.execute({ sql: 'SELECT ? AS x', rowsAsArray: true }, [3])
+      ]);
+      await changeUser;
+      assert.deepEqual(await results, [[[1]], [[2, 0]], [[3]]]);
+    } finally {
+      await conn.end();
+    }
+  }, 10000);
 
   test('prepare error', async () => {
     const conn = await createConnection({ prepareCacheLength: 0 });
