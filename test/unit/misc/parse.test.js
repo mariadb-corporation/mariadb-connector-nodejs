@@ -95,6 +95,22 @@ describe.concurrent('parse', () => {
         assert.strictEqual(Parse.splitQuery(buf).sql, buf, sql);
       }
     });
+
+    test('comments read as the server reads them', () => {
+      // '/*/' opens a comment without closing it, and '//' is not one
+      for (const [sql, expected] of [
+        ['select /*/ ? */ ?', 'select /*/ ? */ <0>'],
+        ['select /**/ ?', 'select /**/ <0>'],
+        ['select 6 //* ? */ 2, ?', 'select 6 //* ? */ 2, <0>']
+      ]) {
+        assert.equal(render(Parse.splitQuery(Buffer.from(sql, 'utf8'))), expected, sql);
+        const named = sql.replaceAll('?', ':a');
+        const namedExpected = expected.replaceAll('?', ':a');
+        const res = Parse.splitQueryPlaceholder(Buffer.from(named, 'utf8'), null, { a: 1 }, () => named);
+        assert.equal(render(res), namedExpected, named);
+        assert.equal(Parse.searchPlaceholder(named).sql, namedExpected.replace('<0>', '?'), named);
+      }
+    });
   });
 
   describe.concurrent('split queries', () => {
@@ -221,6 +237,23 @@ describe.concurrent('parse', () => {
       assert.deepEqual(Parse.parseQueries(buf, true), ["INSERT INTO t VALUES ('C:\\')", 'SELECT 2']);
       assert.isFalse(buf.sqlModeChange);
       assert.equal(buf.offset, buf.end);
+    });
+
+    test('comments read as the server reads them', () => {
+      // '/*/' opens a comment without closing it, '--' followed by DEL starts one, '//' and '2--1' are not one,
+      // and the '/' closing a comment does not open another one with the '*' that follows
+      const sqlBytes = Buffer.from(
+        'SELECT /*/ ; */ 1;SELECT 1 --\x7f ;\n;SELECT 6 // 2;SELECT 2--1;SELECT /* a */* FROM t;SELECT 3',
+        'utf8'
+      );
+      const buf = { buffer: sqlBytes, offset: 0, end: sqlBytes.length };
+      assert.deepEqual(Parse.parseQueries(buf), [
+        'SELECT /*/ ; */ 1',
+        'SELECT 1 --\x7f ;\n',
+        'SELECT 6 // 2',
+        'SELECT 2--1',
+        'SELECT /* a */* FROM t'
+      ]);
     });
 
     test('state persistence across buffer splits', () => {
