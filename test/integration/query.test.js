@@ -343,6 +343,9 @@ describe.concurrent('basic query', () => {
       ['/* why? */ AS a', '*/ ' + breakout],
       ["# why? it's\n AS a", '\n ' + breakout],
       ["-- why? it's\n AS a", '\n ' + breakout],
+      // control character DEL following '--' begins a comment as a space does
+      ["--\x7f why? it's\n AS a", '\n ' + breakout],
+      [" --\x7fwhy? it's\n AS a", '\n ' + breakout],
       ['`why?`', '` ' + breakout]
     ]) {
       for (const val of ['y', value]) {
