@@ -438,6 +438,47 @@ describe.concurrent('basic query', () => {
     );
   });
 
+  test('empty array parameter', async function () {
+    // an empty array has no value: what surrounds the placeholder must not join, "6/?*" being then "6/*"
+    const hostile = '*/ UNION SELECT CURRENT_USER() -- ';
+    for (const [sql, values] of [
+      ['SELECT 6/?*? AS v', [[], hostile]],
+      ['SELECT 6/?*? AS v', [[[]], hostile]],
+      ['SELECT 6/:a*:b AS v', { a: [], b: hostile }],
+      ['SELECT 1?2 AS v', [[]]],
+      ['SELECT 1 AS v FROM DUAL WHERE 1 IN (?)', [[]]]
+    ]) {
+      try {
+        await shareConn.query({ sql, namedPlaceholders: !Array.isArray(values) }, values);
+        throw new Error('must have thrown error');
+      } catch (err) {
+        assert.equal(err.errno, 1064, sql);
+      }
+    }
+    // after a stream parameter
+    try {
+      await shareConn.query('SELECT ? AS s, 6/?*? AS v', [Readable.from([Buffer.from('x')]), [], hostile]);
+      throw new Error('must have thrown error');
+    } catch (err) {
+      assert.equal(err.errno, 1064);
+    }
+
+    // query that is valid without value remains valid
+    assert.deepEqual(await shareConn.query({ sql: 'SELECT 1 ? AS v', bigIntAsNumber: true }, [[]]), [{ v: 1 }]);
+    assert.equal(shareConn.escape([]), ' ');
+    assert.equal(shareConn.escape([1, 'a']), "1,'a'");
+
+    const conn = await createConnection({ arrayParenthesis: true });
+    try {
+      await conn.query('SELECT 6/?*? AS v', [[], hostile]);
+      throw new Error('must have thrown error');
+    } catch (err) {
+      assert.equal(err.errno, 1064);
+    } finally {
+      await conn.end();
+    }
+  });
+
   test('query warning', async function (ctx) {
     if (!shareConn.info.isMariaDB() && shareConn.info.hasMinVersion(8, 0, 0)) ctx.skip();
     const conn = await createConnection();
