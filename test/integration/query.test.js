@@ -6,6 +6,7 @@
 import { assert, describe, test, beforeAll, afterAll } from 'vitest';
 import Conf from '../conf.js';
 import { createConnection, createCallbackConnection, utf8Collation } from '../base.js';
+import { Readable } from 'node:stream';
 
 describe.concurrent('basic query', () => {
   let shareConn;
@@ -332,6 +333,109 @@ describe.concurrent('basic query', () => {
       }
     ]);
     await conn.end();
+  });
+
+  test('comment or identifier immediately following a placeholder', async function () {
+    // execute is the reference: parameters are then found by the server
+    const breakout = 'AS a, CURRENT_USER() AS b -- ';
+    for (const [hidden, value] of [
+      ["/* why? it's */ AS a", '*/ ' + breakout],
+      ['/* why? */ AS a', '*/ ' + breakout],
+      ["# why? it's\n AS a", '\n ' + breakout],
+      ["-- why? it's\n AS a", '\n ' + breakout],
+      ['`why?`', '` ' + breakout]
+    ]) {
+      for (const val of ['y', value]) {
+        const sql = `SELECT ?${hidden}, ? AS b`;
+        const expected = await shareConn.execute({ sql, rowsAsArray: true }, ['x', val]);
+        assert.deepEqual(expected, [['x', val]], sql);
+        assert.deepEqual(await shareConn.query({ sql, rowsAsArray: true }, ['x', val]), expected, sql);
+        // '-' being permitted in a name, a name cannot be immediately followed by a '--' comment
+        if (hidden.startsWith('--')) continue;
+        const named = `SELECT :v1${hidden.replace('?', ' :v2')}, :v2 AS b`;
+        assert.deepEqual(
+          await shareConn.query({ sql: named, rowsAsArray: true, namedPlaceholders: true }, { v1: 'x', v2: val }),
+          expected,
+          named
+        );
+      }
+    }
+  });
+
+  test('placeholder next to a string or to another placeholder', async function () {
+    // server reads 'x' 'alias' as the single string 'xalias': value is then written in parentheses,
+    // to have the same result as execute, where parameter is a value of its own
+    const hostile = "x' AS a, CURRENT_USER() AS b -- ";
+
+    // string that follows is an alias
+    for (const sql of [
+      "SELECT ?'alias'",
+      'SELECT ?"alias"',
+      "SELECT ? 'alias'",
+      "SELECT ?/* it's */ -- ?\n # ?\n 'alias'",
+      "SELECT ?'al''ias'"
+    ]) {
+      const alias = sql.includes("''") ? "al'ias" : 'alias';
+      for (const val of ['x', hostile, '']) {
+        const expected = await shareConn.execute(sql, [val]);
+        assert.deepEqual(expected, [{ [alias]: val }], sql);
+        assert.deepEqual(await shareConn.query(sql, [val]), expected, sql);
+        assert.deepEqual(
+          await shareConn.query({ sql: sql.replace('SELECT ?', 'SELECT :v'), namedPlaceholders: true }, { v: val }),
+          expected,
+          sql
+        );
+      }
+      // other types
+      assert.deepEqual(await shareConn.query({ sql, bigIntAsNumber: true }, [5]), [{ [alias]: 5 }], sql);
+      assert.deepEqual(await shareConn.query(sql, [null]), [{ [alias]: null }], sql);
+      assert.deepEqual(await shareConn.query(sql, [Buffer.from('x')]), [{ [alias]: Buffer.from('x') }], sql);
+      assert.deepEqual(await shareConn.query(sql, [{ toSqlString: () => 'x' }]), [{ [alias]: 'x' }], sql);
+      const date = new Date('2020-01-02T03:04:05');
+      const dateRes = await shareConn.query('SELECT ? AS d', [date]);
+      assert.deepEqual(await shareConn.query(sql, [date]), [{ [alias]: dateRes[0].d }], sql);
+      // stream, then parameter written after a stream
+      assert.deepEqual(await shareConn.query(sql, [Readable.from([Buffer.from('x')])]), [{ [alias]: 'x' }], sql);
+      assert.deepEqual(
+        await shareConn.query(sql.replace('SELECT ', 'SELECT ? AS s, '), [Readable.from([Buffer.from('y')]), 'x']),
+        [{ s: 'y', [alias]: 'x' }],
+        sql
+      );
+    }
+
+    // a value is not concatenated to its neighbour: error is the one execute has
+    for (const sql of [
+      "SELECT 'a'?",
+      "SELECT 'a' ?",
+      "SELECT 'a' /* it's */ ?",
+      'SELECT ??',
+      'SELECT ? ?',
+      "SELECT 1 FROM DUAL WHERE 'x%' LIKE ? '%'",
+      "SELECT 1 FROM DUAL WHERE '%x' LIKE '%' ?",
+      "SELECT 1 FROM DUAL WHERE '%x%' LIKE '%' ? '%'"
+    ]) {
+      const values = sql.split('?').length === 3 ? ['x', 'y'] : ['x'];
+      let i = 0;
+      const named = { sql: sql.replace(/\?/g, () => ':v' + i++), namedPlaceholders: true };
+      for (const [cmd, param, vals] of [
+        ['execute', sql, values],
+        ['query', sql, values],
+        ['query', named, { v0: 'x', v1: 'y' }]
+      ]) {
+        try {
+          await shareConn[cmd](param, vals);
+          throw new Error('must have thrown error');
+        } catch (err) {
+          assert.equal(err.errno, 1064, cmd + ' ' + sql);
+        }
+      }
+    }
+
+    // nothing changes when something else separates them
+    assert.deepEqual(
+      await shareConn.query({ sql: "SELECT UPPER(?), CONCAT(?, 'a'), 'b' = ?", bigIntAsNumber: true }, ['x', 'y', 'b']),
+      [{ "UPPER('x')": 'X', "CONCAT('y', 'a')": 'ya', "'b' = 'b'": 1 }]
+    );
   });
 
   test('query warning', async function (ctx) {
