@@ -129,9 +129,7 @@ describe('malformed packet during the handshake ends the connection, not the pro
       await settle();
 
       if (len < SEED_END) {
-        assertBadPacket(
-          len < FIXED_LENGTH ? 'initial handshake packet is truncated' : 'initial handshake seed is too short'
-        );
+        assertBadPacket('initial handshake packet is truncated');
         assert.equal(rawSocket.written.length, 0, `no handshake response for length ${len}`);
       }
     }
