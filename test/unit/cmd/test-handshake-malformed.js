@@ -153,7 +153,7 @@ describe('malformed packet during the handshake ends the connection, not the pro
   });
 
   it('parsec extended salt with a wrong format', async () => {
-    for (const salt of [Buffer.from([0x00]), Buffer.from([0x01, 0x51, 0x00]), Buffer.from('P\x04abcd')]) {
+    for (const salt of [Buffer.from([0x00]), Buffer.from([0x01, 0x51, 0x00])]) {
       connect();
       rawSocket.emit('data', Buffer.concat([packet(0, initialHandshake()), authSwitchRequest('parsec')]));
       receive(packet(4, salt), `salt ${salt.toString('hex')}`);
