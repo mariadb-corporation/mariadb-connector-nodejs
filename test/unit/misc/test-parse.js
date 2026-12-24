@@ -13,6 +13,14 @@ describe('parse', () => {
     { id2: 5, id1: 6 }
   ];
 
+  // server, as scanners need to know it to read "/*!" and "/*M!" comments
+  const server = (major, minor, patch, mariaDb) => ({
+    isMariaDB: () => mariaDb,
+    serverVersion: { major, minor, patch, mariaDb }
+  });
+  const mariadb = server(12, 3, 4, true);
+  const mysql = server(8, 4, 0, false);
+
   // query to send, each parameter being replaced by its rank
   const render = (res) => {
     let out = '';
@@ -26,7 +34,7 @@ describe('parse', () => {
 
   describe('split', () => {
     it('EOF', () => {
-      const res = Parse.splitQuery(Buffer.from('select ? // comment ? \n , ?', 'utf8'));
+      const res = Parse.splitQuery(Buffer.from('select ? -- comment ? \n , ?', 'utf8'));
       assert.deepEqual(res.paramPositions, [7, 8, 26, 27]);
     });
 
@@ -106,67 +114,67 @@ describe('parse', () => {
 
   describe('split queries', () => {
     it('Normal', () => {
-      const sqlBytes = Buffer.from('select ? // comment ? \n , ?;\nINSERT 1\n;', 'utf8');
+      const sqlBytes = Buffer.from('select ? -- comment ? \n , ?;\nINSERT 1\n;', 'utf8');
       const buf = {
         buffer: sqlBytes,
         offset: 0,
         end: sqlBytes.length
       };
       const res = Parse.parseQueries(buf);
-      assert.deepEqual(res, ['select ? // comment ? \n , ?', '\nINSERT 1\n']);
+      assert.deepEqual(res, ['select ? -- comment ? \n , ?', '\nINSERT 1\n']);
     });
     it('Normal ending semicolon', () => {
-      const sqlBytes = Buffer.from('select ? // comment ? \n , ?;\nINSERT 1;', 'utf8');
+      const sqlBytes = Buffer.from('select ? -- comment ? \n , ?;\nINSERT 1;', 'utf8');
       const buf = {
         buffer: sqlBytes,
         offset: 0,
         end: sqlBytes.length
       };
       const res = Parse.parseQueries(buf);
-      assert.deepEqual(res, ['select ? // comment ? \n , ?', '\nINSERT 1']);
+      assert.deepEqual(res, ['select ? -- comment ? \n , ?', '\nINSERT 1']);
     });
     it('EOF', () => {
-      const sqlBytes = Buffer.from('select ? // comment ; \n , ?;\nINSERT 1\n;', 'utf8');
+      const sqlBytes = Buffer.from('select ? -- comment ; \n , ?;\nINSERT 1\n;', 'utf8');
       const buf = {
         buffer: sqlBytes,
         offset: 0,
         end: sqlBytes.length
       };
       const res = Parse.parseQueries(buf);
-      assert.deepEqual(res, ['select ? // comment ; \n , ?', '\nINSERT 1\n']);
+      assert.deepEqual(res, ['select ? -- comment ; \n , ?', '\nINSERT 1\n']);
     });
 
     it('EOF in comment', () => {
-      const sqlBytes = Buffer.from('select ? "// comment ; "\n , ?;\nINSERT 1\n;', 'utf8');
+      const sqlBytes = Buffer.from('select ? "-- comment ; "\n , ?;\nINSERT 1\n;', 'utf8');
       const buf = {
         buffer: sqlBytes,
         offset: 0,
         end: sqlBytes.length
       };
       const res = Parse.parseQueries(buf);
-      assert.deepEqual(res, ['select ? "// comment ; "\n , ?', '\nINSERT 1\n']);
+      assert.deepEqual(res, ['select ? "-- comment ; "\n , ?', '\nINSERT 1\n']);
     });
 
     it('EOF in comment 2', () => {
-      const sqlBytes = Buffer.from("select ? '// comment ; '\n , ?;\nINSERT 1\n;", 'utf8');
+      const sqlBytes = Buffer.from("select ? '-- comment ; '\n , ?;\nINSERT 1\n;", 'utf8');
       const buf = {
         buffer: sqlBytes,
         offset: 0,
         end: sqlBytes.length
       };
       const res = Parse.parseQueries(buf);
-      assert.deepEqual(res, ["select ? '// comment ; '\n , ?", '\nINSERT 1\n']);
+      assert.deepEqual(res, ["select ? '-- comment ; '\n , ?", '\nINSERT 1\n']);
     });
 
     it('EOF in comment 3', () => {
-      const sqlBytes = Buffer.from("select ? \\'// comment ; '\n , ?;\nINSERT 1\n;", 'utf8');
+      const sqlBytes = Buffer.from("select ? \\'-- comment ; '\n , ?;\nINSERT 1\n;", 'utf8');
       const buf = {
         buffer: sqlBytes,
         offset: 0,
         end: sqlBytes.length
       };
       const res = Parse.parseQueries(buf);
-      assert.deepEqual(res, ["select ? \\'// comment ; '\n , ?", '\nINSERT 1\n']);
+      assert.deepEqual(res, ["select ? \\'-- comment ; '\n , ?", '\nINSERT 1\n']);
     });
 
     it('NO_BACKSLASH_ESCAPES: a backslash does not escape the closing quote', () => {
@@ -189,23 +197,26 @@ describe('parse', () => {
       );
       const buf = { buffer: sqlBytes, offset: 0, end: sqlBytes.length };
       // the statements following the one changing the mode are left in the buffer
-      assert.deepEqual(Parse.parseQueries(buf, false), ['SELECT 1', "/*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */"]);
+      assert.deepEqual(Parse.parseQueries(buf, false, mariadb), [
+        'SELECT 1',
+        "/*!40101 SET SQL_MODE='NO_BACKSLASH_ESCAPES' */"
+      ]);
       assert.isTrue(buf.sqlModeChange);
       // once that statement is executed, parsing goes on with the resulting mode
-      assert.deepEqual(Parse.parseQueries(buf, true), ["INSERT INTO t VALUES ('C:\\')", 'SELECT 2']);
+      assert.deepEqual(Parse.parseQueries(buf, true, mariadb), ["INSERT INTO t VALUES ('C:\\')", 'SELECT 2']);
       assert.isFalse(buf.sqlModeChange);
       assert.equal(buf.offset, buf.end);
     });
 
     it('escape quotes', () => {
-      const sqlBytes = Buffer.from('select ? "// comment \\"; "\n , ?;\nINSERT 1\n;', 'utf8');
+      const sqlBytes = Buffer.from('select ? "-- comment \\"; "\n , ?;\nINSERT 1\n;', 'utf8');
       const buf = {
         buffer: sqlBytes,
         offset: 0,
         end: sqlBytes.length
       };
       const res = Parse.parseQueries(buf);
-      assert.deepEqual(res, ['select ? "// comment \\"; "\n , ?', '\nINSERT 1\n']);
+      assert.deepEqual(res, ['select ? "-- comment \\"; "\n , ?', '\nINSERT 1\n']);
     });
 
     it('-- is a comment only when followed by a space or a control character', () => {
@@ -254,15 +265,15 @@ describe('parse', () => {
     });
 
     it('EOF', () => {
-      const res = Parse.searchPlaceholder('select :id1 // comment :id2 \n , :id3');
+      const res = Parse.searchPlaceholder('select :id1 -- comment :id2 \n , :id3');
       assert.deepEqual(res, {
-        placeHolderIndex: ['id1', 'id2', 'id3'],
-        sql: 'select ? // comment ? \n , ?'
+        placeHolderIndex: ['id1', 'id3'],
+        sql: 'select ? -- comment :id2 \n , ?'
       });
     });
 
     it('question mark', () => {
-      const sql = 'select :id1 // comment :id2 \n , ?';
+      const sql = 'select :id1 -- comment :id2 \n , ?';
       const buf = Buffer.from(sql, 'utf8');
       const res = Parse.splitQueryPlaceholder(buf, null, { id1: 1, id2: 2, id3: 3 }, () => sql);
       assert.deepEqual(res, {
@@ -561,6 +572,170 @@ describe('parse', () => {
       const elapsedMs = Number(process.hrtime.bigint() - start) / 1e6;
       assert.isFalse(result);
       assert.isBelow(elapsedMs, 100);
+    });
+  });
+
+  // expected values are the ones of a MariaDB 12.3.4 server: number of parameters of the prepared statement,
+  // and number of statements run with multipleStatements
+  describe('comments, as the server reads them', () => {
+    // number of parameters each scanner finds, a '?' being ':v' for the scanners of named placeholders
+    const parameters = (sql, info) => {
+      const named = sql.replace(/\?/g, ':v');
+      return [
+        Parse.splitQuery(Buffer.from(sql), false, info).paramPositions.length / 2,
+        Parse.splitQueryPlaceholder(Buffer.from(named), info, { v: 1 }, () => named, false).paramPositions.length / 2,
+        Parse.searchPlaceholder(named, false, info).placeHolderIndex.length
+      ];
+    };
+
+    const statements = (sql, info, end) => {
+      const buffer = Buffer.from(sql);
+      return Parse.parseQueries({ buffer, offset: 0, end: end === undefined ? buffer.length : end }, false, info);
+    };
+
+    it("the '*' opening a comment does not close it, '//' is not a comment", () => {
+      for (const [sql, expected] of [
+        ['SELECT /*/ ? */ ? AS b', 1],
+        ['SELECT /**/ ? AS b', 1],
+        ['SELECT /***/ ? AS b', 1],
+        ['SELECT /*/*/ ? AS b', 1],
+        // no comment in a comment
+        ['SELECT /* /* */ ? AS b', 1],
+        // division, then a comment
+        ['SELECT 6 //* ? */ 2 AS n, ? AS a', 1],
+        ['SELECT 6 // ? \n , ? AS a', 2]
+      ]) {
+        assert.deepEqual(parameters(sql, mariadb), [expected, expected, expected], sql);
+        assert.deepEqual(parameters(sql, mysql), [expected, expected, expected], sql);
+      }
+    });
+
+    it('content of "/*!" and "/*M!" executed by the server is not a comment', () => {
+      for (const [sql, expected] of [
+        ['SELECT 1 /*! + ? */ AS a', 1],
+        ['SELECT 1 /*M! + ? */ AS a', 1],
+        ['SELECT /*!*/ ? AS a', 1],
+        // not a version without 5 digits
+        ['SELECT /*!5000 + ? */ AS a', 1],
+        // version, up to the one of the server
+        ['SELECT 1 /*!50000 + ? */ AS a', 1],
+        ['SELECT 1 /*!100000 + ? */ AS a', 1],
+        ['SELECT 1 /*!120304 + ? */ AS a', 1],
+        ['SELECT 1 /*!120305 + ? */ AS a', 0],
+        ['SELECT 1 /*!999999 + ? */ AS a', 0],
+        ['SELECT 1 /*M!100100 + ? */ AS a', 1],
+        ['SELECT 1 /*M!999999 + ? */ AS a', 0],
+        // versions that MySQL only knows, unless "/*M!"
+        ['SELECT 1 /*!50700 + ? */ AS a', 0],
+        ['SELECT 1 /*!99999 + ? */ AS a', 0],
+        ['SELECT 1 /*M!50700 + ? */ AS a', 1],
+        // ordinary comments
+        ['SELECT 1 /*M + ? */ AS a', 0],
+        ['SELECT 1 /*My comment ? */ + ? AS a', 1],
+        ['SELECT 1 /*m! + ? */ AS a', 0],
+        // content executed is read as the rest of the query: strings, identifiers and comments
+        ["SELECT /*! '*/ ?' , */ ? AS a", 1],
+        ['SELECT /*! "*/ ?" , */ ? AS a', 1],
+        ['SELECT 1 /*! AS `*/ ?` */ , ? AS b', 1],
+        ['SELECT 1 /*! + 1 -- ? */\n + ? */ AS a', 1],
+        ['SELECT 1 /*! + 1 # ? */\n + ? */ AS a', 1],
+        ['SELECT 1 /*! + 1 /* ? */ + ? */ AS a', 1],
+        ['SELECT 1 /*! + 1 /*!999999 + ? */ + ? */ AS a', 1],
+        // the first "*/" ends it, even with another one opened in it
+        ['SELECT 1 /*! + 1 /*! + ? */ + ? AS a', 2],
+        // '/' ending it does not open a comment with the '*' that follows
+        ['SELECT 2 /*! */* ? AS a', 1],
+        ['SELECT 2 /*!50000 + ? */* ? /* ? */ AS a', 2]
+      ]) {
+        assert.deepEqual(parameters(sql, mariadb), [expected, expected, expected], sql);
+      }
+    });
+
+    it('"/*!" comment of a more recent server can contain comments', () => {
+      for (const [sql, expected] of [
+        ['SELECT 1 /*!999999 /* ? */ + ? */ + ? AS a', 1],
+        ['SELECT 1 /*!999999 /* a */ /* ? */ ? */ + ? AS a', 1],
+        ['SELECT 1 /*M!999999 /* ? */ + ? */ + ? AS a', 1],
+        // that do not contain others
+        ['SELECT 1 /*!999999 /* /* ? */ ? */ + ? AS a', 1],
+        ['SELECT 1 /*!999999 /*/ ? */ ? */ + ? AS a', 1],
+        // strings are not read in it
+        ["SELECT 1 /*!999999 '*/ + ? AS a", 1],
+        ['SELECT 1 /*!999999 -- */ + ? AS a', 1],
+        // never closed
+        ['SELECT 1 /*!999999 /* ? */ + ?', 0],
+        ['SELECT 1 /*!999999 /* ? + ?', 0]
+      ]) {
+        assert.deepEqual(parameters(sql, mariadb), [expected, expected, expected], sql);
+      }
+    });
+
+    // from MySQL lexer source, not checked against a MySQL server
+    it('MySQL: no "/*M!", no version left to MariaDB', () => {
+      for (const [sql, expected] of [
+        ['SELECT 1 /*! + ? */ AS a', 1],
+        ['SELECT 1 /*!50700 + ? */ AS a', 1],
+        ['SELECT 1 /*!80400 + ? */ AS a', 1],
+        ['SELECT 1 /*!80401 + ? */ AS a', 0],
+        // 6 digits when followed by a space only
+        ['SELECT 1 /*!100000 + ? */ AS a', 0],
+        ['SELECT 1 /*!100000+ ? */ AS a', 1],
+        // ordinary comments
+        ['SELECT 1 /*M! + ? */ AS a', 0],
+        ['SELECT 1 /*M!999999 /* ? */ ? AS a', 1]
+      ]) {
+        assert.deepEqual(parameters(sql, mysql), [expected, expected, expected], sql);
+      }
+    });
+
+    it('parameter next to a string or to another parameter, through content executed by the server', () => {
+      for (const [sql, expected] of [
+        ["SELECT ? /*! 'alias' */", "SELECT (<0>) /*! 'alias' */"],
+        ["SELECT ?/*!50000'alias'*/", "SELECT (<0>)/*!50000'alias'*/"],
+        ["SELECT /*! ? */ 'alias'", "SELECT /*! (<0>) */ 'alias'"],
+        ["SELECT /*! ?*/'alias'", "SELECT /*! (<0>)*/'alias'"],
+        ["SELECT 'a' /*! ? */", "SELECT 'a' /*! (<0>) */"],
+        ["SELECT /*! 'a' */ ?", "SELECT /*! 'a' */ (<0>)"],
+        ['SELECT ? /*M! ? */', 'SELECT <0> /*M! (<1>) */'],
+        // comments
+        ["SELECT ? /*!999999 'x' */ AS a", "SELECT <0> /*!999999 'x' */ AS a"],
+        ["SELECT ? /*!999999 /* */ 'x' */ 'alias'", "SELECT (<0>) /*!999999 /* */ 'x' */ 'alias'"],
+        ["SELECT ?/*/ 'x' */ AS a", "SELECT <0>/*/ 'x' */ AS a"]
+      ]) {
+        assert.equal(render(Parse.splitQuery(Buffer.from(sql), false, mariadb)), expected, sql);
+        const named = sql.replace(/\?/g, ':v');
+        assert.equal(
+          render(Parse.splitQueryPlaceholder(Buffer.from(named), mariadb, { v: 1 }, () => named, false)),
+          expected,
+          named
+        );
+      }
+    });
+
+    it('statements of a file', () => {
+      for (const [sql, expected] of [
+        ['SELECT 2--1;SELECT 3;', ['SELECT 2--1', 'SELECT 3']],
+        ['SELECT 2 --\x7f;\n;SELECT 3;', ['SELECT 2 --\x7f;\n', 'SELECT 3']],
+        ['SELECT 6 //2;SELECT 3;', ['SELECT 6 //2', 'SELECT 3']],
+        ['SELECT /* a */* FROM t;SELECT 3;', ['SELECT /* a */* FROM t', 'SELECT 3']],
+        ['SELECT /*/ ; */ 1;SELECT 3;', ['SELECT /*/ ; */ 1', 'SELECT 3']],
+        ["/*!50001 SELECT '*/;' */;SELECT 3;", ["/*!50001 SELECT '*/;' */", 'SELECT 3']],
+        ["SELECT 1 /*! , ';' */;SELECT 3;", ["SELECT 1 /*! , ';' */", 'SELECT 3']],
+        ['SELECT 1 /*!999999 ; /* ; */ ; */;SELECT 3;', ['SELECT 1 /*!999999 ; /* ; */ ; */', 'SELECT 3']],
+        ['SELECT 2 /*! */* 3;SELECT /* ; */ 3;', ['SELECT 2 /*! */* 3', 'SELECT /* ; */ 3']]
+      ]) {
+        assert.deepEqual(statements(sql, mariadb), expected, sql);
+      }
+      assert.deepEqual(statements('SELECT 1 /*M!999999 /* ; */ 2;SELECT 3;', mysql), [
+        'SELECT 1 /*M!999999 /* ; */ 2',
+        'SELECT 3'
+      ]);
+
+      // comment not closed in the bytes read yet: nothing is read after their end
+      const sql = 'SELECT 1 /*!999999 /* a */ b */;SELECT 3;';
+      assert.deepEqual(statements(sql, mariadb, sql.indexOf(' b')), []);
+      assert.deepEqual(statements(sql, mariadb, sql.indexOf('a */')), []);
+      assert.deepEqual(statements(sql, mariadb), ['SELECT 1 /*!999999 /* a */ b */', 'SELECT 3']);
     });
   });
 });
