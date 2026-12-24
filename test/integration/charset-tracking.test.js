@@ -109,8 +109,10 @@ describe('session charset other than UTF-8 closes the connection, whatever the v
       if (unsupported()) return skip();
       const conn = await createConnection({ sessionVariables });
       try {
+        // 'utf8' names utf8mb3 or utf8mb4, depending on the server version and on its old_mode
+        const utf8 = (await conn.query("SELECT CHARSET(_utf8'a') AS cs"))[0].cs.replace('utf8mb3', 'utf8');
         await conn.query('SET NAMES utf8');
-        await checkUtf8(conn, 'utf8');
+        await checkUtf8(conn, utf8);
         await conn.query('SET NAMES utf8mb4 COLLATE utf8mb4_bin');
         await checkUtf8(conn);
         await conn.query('SET character_set_client = utf8mb3');

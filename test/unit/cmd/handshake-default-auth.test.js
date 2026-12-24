@@ -276,6 +276,12 @@ describe('plugin data of the initial handshake', () => {
     );
     await settle();
 
+    if (process.platform === 'win32') {
+      // a socket path is a named pipe there, that is not a local socket: TLS is required
+      assert.equal(error.errno, Errors.client.ER_CLEAR_PASSWORD_WITHOUT_SSL);
+      assert.equal(rawSocket.written.length, 0, 'no handshake response');
+      return;
+    }
     assert.isNull(error);
     assert.equal(rawSocket.written.length, 1, 'handshake response');
     assert.isTrue(rawSocket.written[0].includes(Buffer.from('user\0\0mysql_clear_password\0')));
