@@ -297,6 +297,9 @@ describe('basic query', () => {
       ['/* why? */ AS a', '*/ ' + breakout],
       ["# why? it's\n AS a", '\n ' + breakout],
       ["-- why? it's\n AS a", '\n ' + breakout],
+      // control character DEL following '--' begins a comment as a space does
+      ["--\x7f why? it's\n AS a", '\n ' + breakout],
+      [" --\x7fwhy? it's\n AS a", '\n ' + breakout],
       ['`why?`', '` ' + breakout]
     ]) {
       for (const val of ['y', value]) {
@@ -311,6 +314,31 @@ describe('basic query', () => {
           await shareConn.query({ sql: named, rowsAsArray: true, namedPlaceholders: true }, { v1: 'x', v2: val }),
           expected,
           named
+        );
+      }
+    }
+  });
+
+  it('-- not followed by a space or a control character is not a comment', async function () {
+    // as for the server, that reads 2--1 as 2 - (-1): execute is the reference
+    for (const [sql, values] of [
+      ['SELECT 2--1 AS a, ? AS b', ['x']],
+      ['SELECT 2--? AS a, ? AS b', [1, 'x']],
+      ['SELECT 2 --?\n AS a, ? AS b', [1, 'x']],
+      ['SELECT 2 -- ?\n AS a, ? AS b', ['x']],
+      ['SELECT 2 --\t?\n AS a, ? AS b', ['x']]
+    ]) {
+      const opts = { rowsAsArray: true, bigIntAsNumber: true };
+      const expected = await shareConn.execute({ sql, ...opts }, values);
+      assert.deepEqual(await shareConn.query({ sql, ...opts }, values), expected, sql);
+      // named placeholders, the one in a comment not being one
+      const named = sql.replace(/\?/g, ':v').replace(':v AS b', ':b AS b');
+      const namedValues = values.length === 2 ? { v: values[0], b: values[1] } : { b: values[0] };
+      for (const cmd of ['query', 'execute']) {
+        assert.deepEqual(
+          await shareConn[cmd]({ sql: named, namedPlaceholders: true, ...opts }, namedValues),
+          expected,
+          cmd + ' ' + named
         );
       }
     }

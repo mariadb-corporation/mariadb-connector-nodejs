@@ -30,6 +30,20 @@ describe('parse', () => {
       assert.deepEqual(res.paramPositions, [7, 8, 26, 27]);
     });
 
+    it('-- is a comment only when followed by a space or a control character', () => {
+      // as for the server: not a comment in an expression like 2--1
+      assert.deepEqual(Parse.splitQuery(Buffer.from('select 2--1, ?', 'utf8')).paramPositions, [13, 14]);
+      assert.deepEqual(Parse.splitQuery(Buffer.from('select 2--?, ?', 'utf8')).paramPositions, [10, 11, 13, 14]);
+      assert.deepEqual(Parse.splitQuery(Buffer.from('select 2 --\t?\n, ?', 'utf8')).paramPositions, [16, 17]);
+      assert.deepEqual(Parse.splitQuery(Buffer.from('select ? --', 'utf8')).paramPositions, [7, 8]);
+      // DEL (0x7F) is a control character
+      const res = Parse.splitQuery(Buffer.from('select ? --\x7f comment ? \n , ?', 'utf8'));
+      assert.deepEqual(res.paramPositions, [7, 8, 27, 28]);
+      // that comment is skipped as well when searching what follows a placeholder
+      assert.equal(render(Parse.splitQuery(Buffer.from("select ?--\x7f ?\n'a'", 'utf8'))), "select (<0>)--\x7f ?\n'a'");
+      assert.equal(render(Parse.splitQuery(Buffer.from("select ?--x ?\n'a'", 'utf8'))), "select <0>--x (<1>)\n'a'");
+    });
+
     it('NO_BACKSLASH_ESCAPES: a backslash does not escape the closing quote', () => {
       // valid in both modes, each having one parameter
       const sql = Buffer.from("select 'a\\', ?, ', ? #'", 'utf8');
@@ -194,6 +208,19 @@ describe('parse', () => {
       assert.deepEqual(res, ['select ? "// comment \\"; "\n , ?', '\nINSERT 1\n']);
     });
 
+    it('-- is a comment only when followed by a space or a control character', () => {
+      const split = (sql) => {
+        const buf = Buffer.from(sql, 'utf8');
+        return Parse.parseQueries({ buffer: buf, offset: 0, end: buf.length });
+      };
+      assert.deepEqual(split("select 2--1; select '-- ;'; select 3 -- ;\n; select 4 --\x7f;\n; s"), [
+        'select 2--1',
+        " select '-- ;'",
+        ' select 3 -- ;\n',
+        ' select 4 --\x7f;\n'
+      ]);
+    });
+
     it('Hash', () => {
       const sqlBytes = Buffer.from('select ? # comment ; \n , ?;\nINSERT 1\n;', 'utf8');
       const buf = {
@@ -243,6 +270,23 @@ describe('parse', () => {
         paramPositions: [7, 11, 32, 33],
         values: [1]
       });
+    });
+
+    it('-- is a comment only when followed by a space or a control character', () => {
+      let sql = 'select :id1 --\x7f comment :id2 ? \n , :id3';
+      assert.deepEqual(Parse.searchPlaceholder(sql), {
+        placeHolderIndex: ['id1', 'id3'],
+        sql: 'select ? --\x7f comment :id2 ? \n , ?'
+      });
+      let res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { id1: 1, id2: 2, id3: 3 }, () => sql);
+      assert.deepEqual(res.paramPositions, [7, 11, sql.length - 4, sql.length]);
+      assert.deepEqual(res.values, [1, 3]);
+
+      sql = 'select 2--1, :id1 --';
+      assert.deepEqual(Parse.searchPlaceholder(sql), { placeHolderIndex: ['id1'], sql: 'select 2--1, ? --' });
+      res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { id1: 1 }, () => sql);
+      assert.deepEqual(res.paramPositions, [13, 17]);
+      assert.deepEqual(res.values, [1]);
     });
 
     it('comment or identifier immediately following a placeholder', () => {
