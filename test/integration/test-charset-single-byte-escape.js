@@ -96,6 +96,37 @@ describe('single-byte charset escaping', () => {
     });
   }
 
+  it('latin1: -- followed by a no-break space is a comment', async () => {
+    // no-break space (0xA0) is a space for the server under latin1: a parameter in that comment would receive
+    // a value, whose line feed would end the comment. Execute is the reference
+    const conn = await base.createConnection({ charset: 'latin1' });
+    try {
+      const hostile = '\n, CURRENT_USER() AS c -- ';
+      const sql = 'SELECT 1 AS a --\u00a0 ?\n, ? AS b';
+      for (const values of [['y'], [hostile, 'y']]) {
+        const expected = [{ a: 1, b: values[0] }];
+        assert.deepEqual(await conn.execute({ sql, bigIntAsNumber: true }, values), expected);
+        assert.deepEqual(await conn.query({ sql, bigIntAsNumber: true }, values), expected);
+        assert.deepEqual(
+          await conn.query(
+            { sql: 'SELECT 1 AS a --\u00a0 :v0\n, :v1 AS b', namedPlaceholders: true, bigIntAsNumber: true },
+            { v0: 'z', v1: values[0] }
+          ),
+          expected
+        );
+        assert.deepEqual(
+          await conn.execute(
+            { sql: 'SELECT 1 AS a --\u00a0 :v0\n, :v1 AS b', namedPlaceholders: true, bigIntAsNumber: true },
+            { v0: 'z', v1: values[0] }
+          ),
+          expected
+        );
+      }
+    } finally {
+      await conn.end();
+    }
+  });
+
   it('latin1: characters up to U+00FF are stored unchanged', async () => {
     const conn = await base.createConnection({ charset: 'latin1' });
     try {
