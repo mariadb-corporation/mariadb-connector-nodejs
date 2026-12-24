@@ -344,6 +344,48 @@ describe('basic query', () => {
     }
   });
 
+  it('comments read as the server reads them', async function () {
+    // execute is the reference: parameters are then found by the server
+    const hostile = "x' */ AS a, CURRENT_USER() AS b -- ";
+    // queries, with the number of parameters the server reads
+    const cases = [
+      // '*' opening a comment does not close it
+      ['SELECT /*/ ? */ ? AS b', 1],
+      // division then comment: '//' is not a comment
+      ['SELECT 6 //* ? */ 2 AS n, ? AS b', 1],
+      // content of "/*!" is executed by the server
+      ['SELECT /*! ? AS a */, ? AS b', 2],
+      ['SELECT /*!50000 ? AS a */, ? AS b', 2],
+      ["SELECT /*! '*/ ?' AS a, */ ? AS b", 1],
+      // string in it is next to the parameter
+      ["SELECT ? /*! 'alias' */", 1],
+      ["SELECT /*! ? */ 'alias'", 1],
+      // comment of a more recent server, that can contain comments
+      ['SELECT /*!999999 /* ? */ ? */ ? AS b', 1],
+      ["SELECT ? /*!999999 'x' */ AS a", 1]
+    ];
+    if (shareConn.info.isMariaDB()) {
+      cases.push(
+        ['SELECT /*M! ? AS a */, ? AS b', 2],
+        ['SELECT /*M!100100 ? AS a */, ? AS b', 2],
+        // version that MySQL only knows
+        ['SELECT /*!50700 ? AS a, */ ? AS b', 1]
+      );
+    }
+    for (const [sql, count] of cases) {
+      // named placeholders in place of the question marks, the one in a string excepted
+      let i = 0;
+      const named = { sql: sql.replace(/\?(?!')/g, () => ':v' + i++), namedPlaceholders: true };
+      for (const val of ['x', hostile]) {
+        const values = new Array(count).fill(val);
+        const expected = await shareConn.execute(sql, values);
+        assert.deepEqual(await shareConn.query(sql, values), expected, sql);
+        assert.deepEqual(await shareConn.query(named, { v0: val, v1: val, v2: val }), expected, named.sql);
+        assert.deepEqual(await shareConn.execute(named, { v0: val, v1: val, v2: val }), expected, named.sql);
+      }
+    }
+  });
+
   it('placeholder next to a string or to another placeholder', async function () {
     // server reads 'x' 'alias' as the single string 'xalias': value is then written in parentheses,
     // to have the same result as execute, where parameter is a value of its own
