@@ -3,7 +3,8 @@
 
 'use strict';
 
-const base = require('../../base');
+// shared connection of the tests
+require('../../base');
 const { assert } = require('chai');
 
 describe('buffer', () => {
@@ -22,11 +23,8 @@ describe('buffer', () => {
   const hex = buf.toString('hex').toUpperCase();
 
   it('buffer escape', async function () {
-    const buf = Buffer.from(base.utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
-    assert.equal(
-      shareConn.escape(buf),
-      base.utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
-    );
+    const buf = Buffer.from("let's r\0cks\n😊 🤘");
+    assert.equal(shareConn.escape(buf), "_binary'let''s r\\0cks\\n😊 🤘'");
     await shareConn.query('DROP TABLE IF EXISTS BufEscape');
     await shareConn.query('CREATE TABLE BufEscape(b blob)');
     let rows = await shareConn.query(' SELECT ' + shareConn.escape(buf) + ' t');
@@ -38,11 +36,8 @@ describe('buffer', () => {
   });
 
   it('buffer escape binary', async function () {
-    const buf = Buffer.from(base.utf8Collation() ? "let's r\0cks\n😊 🤘" : "let's r\0cks\nmore simple");
-    assert.equal(
-      shareConn.escape(buf),
-      base.utf8Collation() ? "_binary'let''s r\\0cks\\n😊 🤘'" : "_binary'let''s r\\0cks\\nmore simple'"
-    );
+    const buf = Buffer.from("let's r\0cks\n😊 🤘");
+    assert.equal(shareConn.escape(buf), "_binary'let''s r\\0cks\\n😊 🤘'");
     await shareConn.query('DROP TABLE IF EXISTS BufEscape');
     await shareConn.query('CREATE TABLE BufEscape(b blob)');
     let rows = await shareConn.query(' SELECT ' + shareConn.escape(buf) + ' t');
@@ -56,7 +51,6 @@ describe('buffer', () => {
   });
 
   it('text multi bytes characters', async function () {
-    if (!base.utf8Collation()) this.skip();
     const toInsert1 = '\u00D8bbcdefgh\njklmn"';
     const toInsert2 = '\u00D8abcdefgh\njklmn"';
 
@@ -72,7 +66,6 @@ describe('buffer', () => {
   });
 
   it('text multi bytes characters binary', async function () {
-    if (!base.utf8Collation()) this.skip();
     const toInsert1 = '\u00D8bbcdefgh\njklmn"';
     const toInsert2 = '\u00D8abcdefgh\njklmn"';
 

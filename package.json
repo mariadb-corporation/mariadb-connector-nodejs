@@ -63,7 +63,6 @@
     "@types/geojson": "^7946.0.16",
     "@types/node": "^24.0.13",
     "denque": "^2.1.0",
-    "iconv-lite": "^0.6.3",
     "lru-cache": "^10.4.3"
   },
   "devDependencies": {

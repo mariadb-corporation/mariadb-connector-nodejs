@@ -290,58 +290,6 @@ describe('batch callback', function () {
     });
   };
 
-  const simpleBatchEncodingCP1251 = (useCompression, useBulk, timezone, done) => {
-    const conn = base.createCallbackConnection({
-      compress: useCompression,
-      bulk: useBulk,
-      collation: 'CP1251_GENERAL_CI'
-    });
-    conn.connect(function (err) {
-      if (err) return done(err);
-      conn.query('DROP TABLE IF EXISTS simpleBatchCP1251');
-      conn.query('CREATE TABLE simpleBatchCP1251(t varchar(128), id int) CHARSET utf8mb4');
-      conn.query('FLUSH TABLES');
-      conn.beginTransaction(() => {
-        conn.batch(
-          { sql: 'INSERT INTO `simpleBatchCP1251` values (?, ?)', fullResult: false },
-          [
-            ['john', 2],
-            ['©°', 3]
-          ],
-          (err, res) => {
-            assert.equal(res.affectedRows, 2);
-            conn.query('select * from `simpleBatchCP1251`', (err, res) => {
-              if (err) {
-                return conn.end(() => {
-                  done(err);
-                });
-              }
-              assert.deepEqual(res, [
-                { id: 2, t: 'john' },
-                { id: 3, t: '©°' }
-              ]);
-              conn.query('DROP TABLE simpleBatchCP1251', (err, res) => {
-                if (err) return done(err);
-                conn.end(() => {
-                  done();
-                });
-              });
-            });
-          }
-        );
-      });
-
-      conn.query({ sql: 'select 2', bigIntAsNumber: true }, (err, rows) => {
-        if (err) {
-          return conn.end(() => {
-            done(err);
-          });
-        }
-        assert.deepEqual(rows, [{ 2: 2 }]);
-      });
-    });
-  };
-
   const simpleBatchErrorMsg = (compression, useBulk, done) => {
     const conn = base.createCallbackConnection({ trace: true, bulk: useBulk });
     conn.connect(function (err) {
@@ -905,7 +853,6 @@ describe('batch callback', function () {
     const useCompression = false;
     it('simple batch, local date', function (done) {
       // https://jira.mariadb.org/browse/XPT-12
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, true, 'local', done);
     });
@@ -953,13 +900,8 @@ describe('batch callback', function () {
     });
 
     it('simple batch offset date', function (done) {
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, true, timezoneParam, done);
-    });
-
-    it('simple batch encoding CP1251', function (done) {
-      simpleBatchEncodingCP1251(useCompression, true, 'local', done);
     });
 
     it('simple batch error message ', function (done) {
@@ -983,7 +925,6 @@ describe('batch callback', function () {
     });
 
     it('batch with streams', function (done) {
-      if (!base.utf8Collation()) this.skip();
       batchWithStream(useCompression, true, done);
     });
 
@@ -996,13 +937,11 @@ describe('batch callback', function () {
     const useCompression = true;
 
     it('simple batch, local date', function (done) {
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, true, 'local', done);
     });
 
     it('simple batch offset date', function (done) {
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, true, timezoneParam, done);
     });
@@ -1023,7 +962,6 @@ describe('batch callback', function () {
     });
 
     it('batch with streams', function (done) {
-      if (!base.utf8Collation()) this.skip();
       batchWithStream(useCompression, true, done);
     });
 
@@ -1072,7 +1010,6 @@ describe('batch callback', function () {
       );
     }
     it('simple batch, local date', function (done) {
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, false, 'local', done);
     });
@@ -1162,7 +1099,6 @@ describe('batch callback', function () {
     });
 
     it('simple batch offset date', function (done) {
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, false, timezoneParam, done);
     });
@@ -1176,7 +1112,6 @@ describe('batch callback', function () {
     });
 
     it('batch with streams', function (done) {
-      if (!base.utf8Collation()) this.skip();
       batchWithStream(useCompression, false, done);
     });
 
@@ -1189,13 +1124,11 @@ describe('batch callback', function () {
     const useCompression = true;
 
     it('simple batch, local date', function (done) {
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, false, 'local', done);
     });
 
     it('simple batch offset date', function (done) {
-      if (!base.utf8Collation()) this.skip();
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       simpleBatch(useCompression, false, timezoneParam, done);
     });
@@ -1209,7 +1142,6 @@ describe('batch callback', function () {
     });
 
     it('batch with streams', function (done) {
-      if (!base.utf8Collation()) this.skip();
       batchWithStream(useCompression, false, done);
     });
 
@@ -1233,7 +1165,6 @@ describe('batch callback', function () {
     });
 
     it('batch with streams', function (done) {
-      if (!base.utf8Collation()) this.skip();
       streamNamedPlaceHolders(true, done);
     });
 
@@ -1256,7 +1187,6 @@ describe('batch callback', function () {
     });
 
     it('batch with streams', function (done) {
-      if (!base.utf8Collation()) this.skip();
       streamNamedPlaceHolders(false, done);
     });
   });

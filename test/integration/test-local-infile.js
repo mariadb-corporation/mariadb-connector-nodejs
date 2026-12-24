@@ -333,7 +333,7 @@ describe('local-infile', () => {
         else resolve();
       });
     });
-    const conn = await base.createConnection({ permitLocalInfile: true, charset: 'big5' });
+    const conn = await base.createConnection({ permitLocalInfile: true });
     await conn.query('DROP TABLE IF EXISTS smallLocalInfile');
     await conn.query('CREATE TABLE smallLocalInfile(id int, test varchar(100))');
     await conn.beginTransaction();

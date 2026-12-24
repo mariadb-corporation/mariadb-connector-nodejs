@@ -52,38 +52,6 @@ describe('parse', () => {
       assert.equal(render(Parse.splitQuery(Buffer.from("select ?--x ?\n'a'", 'utf8'))), "select <0>--x (<1>)\n'a'");
     });
 
-    it('-- followed by a byte from 0x80 is a comment for a single-byte charset', () => {
-      const latin1 = { collation: { charset: 'latin1', maxLength: 1 } };
-      const utf8 = { collation: { charset: 'utf8', maxLength: 4 } };
-      // no-break space (0xA0) is a space for the server under latin1, not the bytes 0xC2 0xA0 it is under utf8
-      const sql = 'select ? --\u00a0 ? \n, ?';
-      assert.deepEqual(Parse.splitQuery(Buffer.from(sql, 'latin1'), false, latin1).paramPositions, [7, 8, 18, 19]);
-      assert.deepEqual(Parse.splitQuery(Buffer.from(sql, 'utf8'), false, utf8).paramPositions, [7, 8, 14, 15, 19, 20]);
-      // comment skipped as well when searching what follows a placeholder
-      const neighbour = "select ?--\u00a0 ?\n'a'";
-      assert.equal(
-        Parse.splitQuery(Buffer.from(neighbour, 'latin1'), false, latin1).sql.toString('latin1'),
-        "select (?)--\u00a0 ?\n'a'"
-      );
-      assert.equal(
-        Parse.splitQuery(Buffer.from(neighbour, 'utf8'), false, utf8).sql.toString('utf8'),
-        "select ?--\u00a0 (?)\n'a'"
-      );
-
-      const named = 'select :a --\u00a0 :b \n, :c';
-      const vals = { a: 1, b: 2, c: 3 };
-      assert.deepEqual(Parse.searchPlaceholder(named, false, latin1).placeHolderIndex, ['a', 'c']);
-      assert.deepEqual(Parse.searchPlaceholder(named, false, utf8).placeHolderIndex, ['a', 'b', 'c']);
-      assert.deepEqual(
-        Parse.splitQueryPlaceholder(Buffer.from(named, 'latin1'), latin1, vals, () => named).values,
-        [1, 3]
-      );
-      assert.deepEqual(
-        Parse.splitQueryPlaceholder(Buffer.from(named, 'utf8'), utf8, vals, () => named).values,
-        [1, 2, 3]
-      );
-    });
-
     it('NO_BACKSLASH_ESCAPES: a backslash does not escape the closing quote', () => {
       // valid in both modes, each having one parameter
       const sql = Buffer.from("select 'a\\', ?, ', ? #'", 'utf8');

@@ -93,7 +93,7 @@ describe('TypeCast', () => {
   it('cast fields execute', async function () {
     const checkCaseType = (field, next) => {
       assert.equal(field.type, 'VAR_STRING');
-      assert.equal(field.columnLength, base.utf8Collation() ? 24 : 6);
+      assert.equal(field.columnLength, 24);
       return next();
     };
     const rows = await shareConn.execute({
