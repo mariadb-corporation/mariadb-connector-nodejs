@@ -218,18 +218,16 @@ export interface UserConnectionConfig {
   connectAttributes?: any;
 
   /**
-   * Protocol character set used with the server.
-   * Connection collation will be the default collation associated with charset.
-   * It's mainly used for micro-optimizations. The default is often sufficient.
-   * example 'UTF8MB4', 'CP1250'.
-   * (default 'UTF8MB4')
+   * Ignored: exchanges with the server are in utf8mb4 only.
+   * For compatibility, a collation name set here is used as option 'collation'.
+   *
+   * @deprecated use option 'collation' to set the collation of the connection
    */
   charset?: string;
 
   /**
-   * Permit to defined collation used for connection.
-   * This will defined the charset encoding used for exchanges with database and defines the order used when
-   * comparing strings. It's mainly used for micro-optimizations
+   * Collation used for the connection: defines the order used when comparing strings.
+   * Exchanges with the server being in utf8mb4 only, a collation of another charset is ignored.
    * (Default: 'UTF8MB4_UNICODE_CI')
    */
   collation?: string;

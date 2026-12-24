@@ -311,7 +311,6 @@ describe('Pool', () => {
   });
 
   it('pool escape', function (done) {
-    if (!base.utf8Collation()) this.skip();
     const pool = base.createPool({ connectionLimit: 1 });
     const pool2 = base.createPool({ connectionLimit: 1, arrayParenthesis: true });
 

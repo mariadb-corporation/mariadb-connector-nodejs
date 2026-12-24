@@ -322,7 +322,6 @@ describe('Pool callback', () => {
   });
 
   it('pool escape', function (done) {
-    if (!base.utf8Collation()) this.skip();
     const pool = base.createPoolCallback({ connectionLimit: 1 });
     const pool2 = base.createPoolCallback({ connectionLimit: 1, arrayParenthesis: true });
 

@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const Conf = require('../conf');
-const str = base.utf8Collation() ? "abcdefghijkflmn'opqrtuvwx🤘💪" : 'abcdefghijkflmn\'opqrtuvwxyz"';
+const str = "abcdefghijkflmn'opqrtuvwx🤘💪";
 
 describe('batch', function () {
   const fileName = path.join(os.tmpdir(), Math.random() + 'tempBatchFile.txt');
@@ -656,33 +656,6 @@ describe('batch', function () {
     await conn.end();
   };
 
-  const simpleBatchEncodingCP1251 = async (useCompression, useBulk, timezone) => {
-    const conn = await base.createConnection({
-      compress: useCompression,
-      bulk: useBulk,
-      collation: 'CP1251_GENERAL_CI'
-    });
-    conn.query('DROP TABLE IF EXISTS simpleBatchCP1251');
-    conn.query('CREATE TABLE simpleBatchCP1251(t varchar(128), id int) CHARSET utf8mb4');
-    await shareConn.query('FLUSH TABLES');
-    await conn.query('START TRANSACTION');
-
-    let res = await conn.batch('INSERT INTO `simpleBatchCP1251` values (?, ?)', [
-      ['john', 2],
-      ['©°', 3]
-    ]);
-    assert.equal(res.affectedRows, 2);
-    res = await conn.query('select * from `simpleBatchCP1251`');
-    assert.deepEqual(res, [
-      { id: 2, t: 'john' },
-      { id: 3, t: '©°' }
-    ]);
-    await conn.query('ROLLBACK');
-
-    await conn.query('DROP TABLE simpleBatchCP1251');
-    await conn.end();
-  };
-
   const simpleBatchErrorMsg = async (compression, useBulk) => {
     const conn = await base.createConnection({ trace: true, bulk: useBulk });
     try {
@@ -1320,30 +1293,18 @@ describe('batch', function () {
 
     const useCompression = false;
     it('simple batch, local date', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, true, 'local');
     });
 
     it('batch meta as array', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await batchMetaAsArray();
     });
 
     it('simple batch, meta as Array', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatchMeta();
@@ -1408,28 +1369,15 @@ describe('batch', function () {
     });
 
     it('simple batch offset date', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, true, timezoneParam);
     });
 
     it('simple batch offset date Z ', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, true, 'Z');
-    });
-
-    it('simple batch encoding CP1251', async function () {
-      this.timeout(30000);
-      await simpleBatchEncodingCP1251(useCompression, true, 'local');
     });
 
     it('simple batch error message ', async function () {
@@ -1482,12 +1430,8 @@ describe('batch', function () {
     });
 
     it('batch with streams', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-      } else {
-        this.timeout(30000);
-        await batchWithStream(useCompression, true);
-      }
+      this.timeout(30000);
+      await batchWithStream(useCompression, true);
     });
 
     it('batch error with streams', async function () {
@@ -1508,14 +1452,12 @@ describe('batch', function () {
     const useCompression = true;
 
     it('simple batch, local date', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, true, 'local');
     });
 
     it('simple batch offset date', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, true, timezoneParam);
@@ -1558,7 +1500,6 @@ describe('batch', function () {
     });
 
     it('batch with streams', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       await batchWithStream(useCompression, true);
     });
@@ -1579,7 +1520,6 @@ describe('batch', function () {
     const useCompression = false;
 
     it('simple batch, local date', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, false, 'local');
@@ -1659,7 +1599,6 @@ describe('batch', function () {
     });
 
     it('simple batch offset date', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, false, timezoneParam);
@@ -1728,7 +1667,6 @@ describe('batch', function () {
     });
 
     it('batch with streams', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       await batchWithStream(useCompression, false);
     });
@@ -1749,20 +1687,12 @@ describe('batch', function () {
     const useCompression = true;
 
     it('simple batch, local date', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, false, 'local');
     });
 
     it('simple batch offset date', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       if (!shareConn.info.isMariaDB() && !shareConn.info.hasMinVersion(5, 6, 0)) this.skip();
       await simpleBatch(useCompression, false, timezoneParam);
@@ -1830,10 +1760,6 @@ describe('batch', function () {
     });
 
     it('batch with streams', async function () {
-      if (!base.utf8Collation()) {
-        this.skip();
-        return;
-      }
       this.timeout(30000);
       await batchWithStream(useCompression, false);
     });
@@ -1870,7 +1796,6 @@ describe('batch', function () {
     });
 
     it('batch with streams', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       await streamNamedPlaceHolders(true);
     });
@@ -1899,7 +1824,6 @@ describe('batch', function () {
     });
 
     it('batch with streams', async function () {
-      if (!base.utf8Collation()) this.skip();
       this.timeout(30000);
       await streamNamedPlaceHolders(false);
     });
