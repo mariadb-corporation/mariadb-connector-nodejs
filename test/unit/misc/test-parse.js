@@ -13,21 +13,80 @@ describe('parse', () => {
     { id2: 5, id1: 6 }
   ];
 
+  // query to send, each parameter being replaced by its rank
+  const render = (res) => {
+    let out = '';
+    let pos = 0;
+    for (let p = 0; p < res.paramPositions.length; p += 2) {
+      out += res.sql.toString('utf8', pos, res.paramPositions[p]) + '<' + p / 2 + '>';
+      pos = res.paramPositions[p + 1];
+    }
+    return out + res.sql.toString('utf8', pos);
+  };
+
   describe('split', () => {
     it('EOF', () => {
       const res = Parse.splitQuery(Buffer.from('select ? -- comment ? \n , ?', 'utf8'));
-      assert.deepEqual(res, [7, 8, 26, 27]);
+      assert.deepEqual(res.paramPositions, [7, 8, 26, 27]);
     });
 
     it('NO_BACKSLASH_ESCAPES: a backslash does not escape the closing quote', () => {
-      const sql = Buffer.from("select 'C:\\' as a, '?' as b, ? as c", 'utf8');
-      assert.deepEqual(Parse.splitQuery(sql, true), [29, 30]);
+      // valid in both modes, each having one parameter
+      const sql = Buffer.from("select 'a\\', ?, ', ? #'", 'utf8');
+      assert.deepEqual(Parse.splitQuery(sql, true).paramPositions, [13, 14]);
       // with backslash escapes, the first literal runs on to the next quote
-      assert.deepEqual(Parse.splitQuery(sql, false), [20, 21, 29, 30]);
-      assert.deepEqual(Parse.splitQuery(sql), [20, 21, 29, 30]);
+      assert.deepEqual(Parse.splitQuery(sql, false).paramPositions, [19, 20]);
+      assert.deepEqual(Parse.splitQuery(sql).paramPositions, [19, 20]);
       // double-quoted string
-      const dblQuoted = Buffer.from('select "C:\\" as a, "?" as b, ? as c', 'utf8');
-      assert.deepEqual(Parse.splitQuery(dblQuoted, true), [29, 30]);
+      const dblQuoted = Buffer.from('select "a\\", ?, ", ? #"', 'utf8');
+      assert.deepEqual(Parse.splitQuery(dblQuoted, true).paramPositions, [13, 14]);
+      assert.deepEqual(Parse.splitQuery(dblQuoted, false).paramPositions, [19, 20]);
+    });
+
+    it('comment or identifier immediately following a placeholder', () => {
+      for (const hidden of ["/* why? it's */", "# why? it's\n", "-- why? it's\n", '`why?`']) {
+        const sql = `select ?${hidden}, ?`;
+        const last = sql.length - 1;
+        const buf = Buffer.from(sql, 'utf8');
+        const res = Parse.splitQuery(buf);
+        assert.deepEqual(res.paramPositions, [7, 8, last, last + 1], sql);
+        // query is sent as is
+        assert.strictEqual(res.sql, buf, sql);
+      }
+    });
+
+    it('placeholder next to a string or to another placeholder', () => {
+      // placeholder is set in parentheses, positions being the ones in the query to send
+      for (const [sql, expected] of [
+        ["select ?'a'", "select (<0>)'a'"],
+        ['select ?"a"', 'select (<0>)"a"'],
+        ["?'a'", "(<0>)'a'"],
+        ["select ? \t\n'a'", "select (<0>) \t\n'a'"],
+        ["select ?/* ? */ -- ?\n # ?\n 'a'", "select (<0>)/* ? */ -- ?\n # ?\n 'a'"],
+        ["select 'a'?", "select 'a'(<0>)"],
+        ["select 'a' /* ? */ ?", "select 'a' /* ? */ (<0>)"],
+        ["select '%' ? '%'", "select '%' (<0>) '%'"],
+        ['select ??', 'select <0>(<1>)'],
+        ["select ? ? 'a'", "select <0> (<1>) 'a'"],
+        ["select ?'a?', ?, ?\"b\", 'é' ?, ?", "select (<0>)'a?', <1>, (<2>)\"b\", 'é' (<3>), <4>"]
+      ]) {
+        const res = Parse.splitQuery(Buffer.from(sql, 'utf8'));
+        assert.equal(render(res), expected, sql);
+      }
+      // query is sent as is when something else than spaces and comments separates them
+      for (const sql of [
+        "select ?, 'a'",
+        "select 'a', ?",
+        "select ? + 'a'",
+        "select ?/* ? */, 'a'",
+        'select ?`a`',
+        'select `a`?',
+        "select 'a' 'b', ?, ?",
+        "select ?\0'a'"
+      ]) {
+        const buf = Buffer.from(sql, 'utf8');
+        assert.strictEqual(Parse.splitQuery(buf).sql, buf, sql);
+      }
     });
   });
 
@@ -177,11 +236,62 @@ describe('parse', () => {
 
     it('question mark along with placeholder', () => {
       const sql = 'select :id1 -- comment :id2 \n , ?';
-      const res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { id1: 1, id2: 2, id3: 3 }, () => sql);
+      const buf = Buffer.from(sql, 'utf8');
+      const res = Parse.splitQueryPlaceholder(buf, null, { id1: 1, id2: 2, id3: 3 }, () => sql);
       assert.deepEqual(res, {
+        sql: buf,
         paramPositions: [7, 11, 32, 33],
         values: [1, 2]
       });
+    });
+
+    it('comment or identifier immediately following a placeholder', () => {
+      for (const hidden of ["/* why? :id2 it's */", "# why? :id2 it's\n", '`why? :id2`']) {
+        for (const placeholder of [':id1', '?']) {
+          const sql = `select ${placeholder}${hidden}, :id2`;
+          const buf = Buffer.from(sql, 'utf8');
+          const res = Parse.splitQueryPlaceholder(buf, null, { id1: 1, id2: 2 }, () => sql);
+          assert.deepEqual(res.paramPositions, [7, 7 + placeholder.length, sql.length - 4, sql.length], sql);
+          assert.deepEqual(res.values, [1, 2], sql);
+          // query is sent as is
+          assert.strictEqual(res.sql, buf, sql);
+        }
+      }
+    });
+
+    it('placeholder next to a string or to another placeholder', () => {
+      const split = (sql) => Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { id1: 1, id2: 2 }, () => sql);
+      // placeholder is set in parentheses, positions being the ones in the query to send
+      for (const [sql, expected, values] of [
+        ["select :id1'a'", "select (<0>)'a'", [1]],
+        ['select :id2"a"', 'select (<0>)"a"', [2]],
+        ["select :id1 /* :id2 */ # :id2\n 'a'", "select (<0>) /* :id2 */ # :id2\n 'a'", [1]],
+        ["select 'a':id1", "select 'a'(<0>)", [1]],
+        ["select 'a' -- :id2\n :id1", "select 'a' -- :id2\n (<0>)", [1]],
+        ["select '%' :id2 '%'", "select '%' (<0>) '%'", [2]],
+        ['select :id1:id2', 'select <0>(<1>)', [1, 2]],
+        ['select :id2 ?', 'select <0> (<1>)', [2, 1]],
+        [
+          "select :id2'a :id1', :id1, ?\"b\", 'c' :id2, :id1",
+          "select (<0>)'a :id1', <1>, (<2>)\"b\", 'c' (<3>), <4>",
+          [2, 1, undefined, 2, 1]
+        ]
+      ]) {
+        const res = split(sql);
+        assert.equal(render(res), expected, sql);
+        assert.deepEqual(res.values, values, sql);
+      }
+      // query is sent as is when something else than spaces and comments separates them
+      for (const sql of [
+        "select :id1, 'a'",
+        "select 'a', :id1",
+        "select :id1 + 'a'",
+        'select :id1`a`',
+        "select ':id1' 'a', :id2"
+      ]) {
+        const buf = Buffer.from(sql, 'utf8');
+        assert.strictEqual(Parse.splitQueryPlaceholder(buf, null, { id1: 1, id2: 2 }, () => sql).sql, buf, sql);
+      }
     });
 
     it('NO_BACKSLASH_ESCAPES: named placeholder after a literal ending with a backslash', () => {
@@ -190,8 +300,10 @@ describe('parse', () => {
         placeHolderIndex: ['id2'],
         sql: "select 'C:\\' as a, ':id1' as b, ? as c"
       });
-      const res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { id1: 1, id2: 2 }, () => sql, true);
+      const buf = Buffer.from(sql, 'utf8');
+      const res = Parse.splitQueryPlaceholder(buf, null, { id1: 1, id2: 2 }, () => sql, true);
       assert.deepEqual(res, {
+        sql: buf,
         paramPositions: [32, 36],
         values: [2]
       });
@@ -199,8 +311,10 @@ describe('parse', () => {
 
     it('question mark only', () => {
       const sql = 'select ? -- comment :id2 \n , ?';
-      const res = Parse.splitQueryPlaceholder(Buffer.from(sql, 'utf8'), null, { id1: 1, id2: 2, id3: 3 }, () => sql);
+      const buf = Buffer.from(sql, 'utf8');
+      const res = Parse.splitQueryPlaceholder(buf, null, { id1: 1, id2: 2, id3: 3 }, () => sql);
       assert.deepEqual(res, {
+        sql: buf,
         paramPositions: [7, 8, 29, 30],
         values: [1, 2]
       });
