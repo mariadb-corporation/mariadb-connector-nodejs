@@ -476,7 +476,6 @@ describe('basic query', () => {
   });
 
   it('escape validation', async function () {
-    if (!base.utf8Collation()) this.skip();
     await shareConn.query('DROP TABLE IF EXISTS tt1');
     await shareConn.query('CREATE TABLE tt1 (id int, tt varchar(256)) CHARSET utf8mb4');
     await shareConn.beginTransaction();

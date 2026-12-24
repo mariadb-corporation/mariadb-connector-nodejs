@@ -7,23 +7,76 @@ const { assert } = require('chai');
 const ConnOptions = require('../../../lib/config/connection-options');
 
 describe('test connection options', () => {
-  it('charset option', () => {
+  // options with a logger recording warnings
+  const withWarnings = (opts) => {
+    const warnings = [];
+    const opt = new ConnOptions({ ...opts, logger: { warning: (msg) => warnings.push(msg) } });
+    return { opt, warnings };
+  };
+
+  it('collation option', () => {
     let opt = new ConnOptions();
-    assert.equal(opt.collation, null);
+    assert.isUndefined(opt.collation);
 
     opt = new ConnOptions({ collation: 'utf8mb4_esperanto_ci' });
     assert.equal(opt.collation.name, 'UTF8MB4_ESPERANTO_CI');
 
-    //for compatibility, but will be removed in the future
-    opt = new ConnOptions({ charset: 'utf8mb4_esperanto_ci' });
-    assert.equal(opt.collation.name, 'UTF8MB4_ESPERANTO_CI');
-
-    opt = new ConnOptions({ charset: 'utf8' });
+    opt = new ConnOptions({ collation: 'utf8_general_ci' });
     assert.equal(opt.collation.name, 'UTF8_GENERAL_CI');
+    assert.isTrue(opt.collation.isUtf8());
 
-    opt = new ConnOptions({ charset: 'utf8mb4' });
-    //yes standard default to UTF8MB4_GENERAL_CI, not UTF8MB4_UNICODE_CI
-    assert.equal(opt.collation.name, 'UTF8MB4_GENERAL_CI');
+    assert.throws(() => new ConnOptions({ collation: 'unknown_ci' }), RangeError, "Unknown collation 'unknown_ci'");
+  });
+
+  it('charset option is ignored: exchanges are in utf8mb4 only', () => {
+    for (const charset of ['utf8', 'utf8mb3', 'utf8mb4', 'UTF8MB4']) {
+      const { opt, warnings } = withWarnings({ charset });
+      assert.isUndefined(opt.collation, charset);
+      assert.isUndefined(opt.charset, charset);
+      assert.deepEqual(warnings, [], charset);
+    }
+    for (const charset of ['latin1', 'big5', 'sjis', 'gbk', 'binary', 'latin1_swedish_ci', 'unknown']) {
+      const { opt, warnings } = withWarnings({ charset });
+      assert.isUndefined(opt.collation, charset);
+      assert.isUndefined(opt.charset, charset);
+      assert.equal(warnings.length, 1, charset);
+      assert.include(warnings[0], `option 'charset' is ignored ('${charset}')`);
+    }
+
+    // collation is the one asked, whatever the charset
+    let res = withWarnings({ charset: 'latin1', collation: 'utf8mb4_unicode_ci' });
+    assert.equal(res.opt.collation.name, 'UTF8MB4_UNICODE_CI');
+    assert.equal(res.opt.collation.index, 224);
+    assert.deepEqual(res.warnings, []);
+
+    // compatibility: a collation name set as charset
+    res = withWarnings({ charset: 'utf8mb4_esperanto_ci' });
+    assert.equal(res.opt.collation.name, 'UTF8MB4_ESPERANTO_CI');
+    assert.equal(res.warnings.length, 1);
+    assert.include(res.warnings[0], "please use option 'collation'");
+  });
+
+  it('collation of another charset than UTF-8 is ignored', () => {
+    for (const opts of [
+      { collation: 'LATIN1_BIN' },
+      { collation: 'big5_chinese_ci' },
+      { collation: 'binary' },
+      { charset: 'utf8mb4', collation: 'LATIN1_BIN' },
+      { charsetNumber: 8 },
+      { charsetNumber: 63 }
+    ]) {
+      const { opt, warnings } = withWarnings(opts);
+      assert.isUndefined(opt.collation, JSON.stringify(opts));
+      assert.include(
+        warnings[warnings.length - 1],
+        'is ignored, not being a collation of utf8mb4',
+        JSON.stringify(opts)
+      );
+    }
+
+    const { opt, warnings } = withWarnings({ charsetNumber: 224 });
+    assert.equal(opt.collation.name, 'UTF8MB4_UNICODE_CI');
+    assert.deepEqual(warnings, []);
   });
 
   it('permitLocalInfile/pipelining combination ', () => {

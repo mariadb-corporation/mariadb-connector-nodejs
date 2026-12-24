@@ -30,4 +30,13 @@ describe('collations', () => {
   it('fromIndex good index', () => {
     assert.equal(Collations.fromIndex(33).name, 'UTF8_GENERAL_CI');
   });
+
+  it('isUtf8', () => {
+    assert.isTrue(Collations.fromCharset('utf8mb4').isUtf8());
+    assert.isTrue(Collations.fromCharset('utf8mb3').isUtf8());
+    assert.isTrue(Collations.fromName('UTF8MB4_UNICODE_CI').isUtf8());
+    assert.isFalse(Collations.fromCharset('latin1').isUtf8());
+    assert.isFalse(Collations.fromCharset('binary').isUtf8());
+    assert.isFalse(Collations.fromName('BIG5_CHINESE_CI').isUtf8());
+  });
 });

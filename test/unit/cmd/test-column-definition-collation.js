@@ -5,7 +5,7 @@
 
 const { assert } = require('chai');
 const ColumnDef = require('../../../lib/cmd/column-definition');
-const PacketNodeEncoded = require('../../../lib/io/packet-node-encoded');
+const Packet = require('../../../lib/io/packet');
 const FieldType = require('../../../lib/const/field-type');
 const { parser: textParser } = require('../../../lib/cmd/decoder/text-decoder');
 const { parser: binaryParser } = require('../../../lib/cmd/decoder/binary-decoder');
@@ -24,7 +24,7 @@ const columnPacket = (collation) => {
     lenStr(''),
     Buffer.from([0x0c, collation & 0xff, collation >> 8, 0x0a, 0, 0, 0, FieldType.VAR_STRING, 0, 0, 0, 0, 0])
   ]);
-  return new PacketNodeEncoded('utf8').update(buf, 0, buf.length);
+  return new Packet().update(buf, 0, buf.length);
 };
 
 describe('column definition with unknown collation', () => {

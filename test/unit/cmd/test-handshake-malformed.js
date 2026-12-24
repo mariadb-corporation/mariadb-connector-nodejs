@@ -48,12 +48,12 @@ const SEED_END = FIXED_LENGTH + 12;
 const DEFAULT_CAPABILITIES =
   Capabilities.SECURE_CONNECTION | Capabilities.PLUGIN_AUTH | Capabilities.PLUGIN_AUTH_LENENC_CLIENT_DATA;
 
-const initialHandshake = (capabilities = DEFAULT_CAPABILITIES, collation = 45) => {
+const initialHandshake = (capabilities = DEFAULT_CAPABILITIES) => {
   const fixed = Buffer.alloc(31);
   fixed.writeUInt32LE(1, 0); // thread id
   fixed.fill(0x61, 4, 12); // seed, first part
   fixed.writeUInt16LE(Number(capabilities & 0xffffn), 13);
-  fixed[15] = collation;
+  fixed[15] = 45; // collation
   fixed.writeUInt16LE(2, 16); // status
   fixed.writeUInt16LE(Number((capabilities >> 16n) & 0xffffn), 18);
   fixed[20] = 21; // seed length
@@ -139,15 +139,6 @@ describe('malformed packet during the handshake ends the connection, not the pro
     await settle();
 
     assertBadPacket('initial handshake packet is truncated');
-    assert.equal(rawSocket.written.length, 0, 'no handshake response');
-  });
-
-  it('initial handshake with an unknown collation', async () => {
-    connect();
-    receive(packet(0, initialHandshake(DEFAULT_CAPABILITIES, 0)), 'collation 0');
-    await settle();
-
-    assertBadPacket('unknown server collation index 0');
     assert.equal(rawSocket.written.length, 0, 'no handshake response');
   });
 

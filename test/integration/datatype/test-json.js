@@ -25,7 +25,7 @@ describe('json', () => {
       this.skip();
     }
     await testJsonInsertFormat(shareConn);
-    const con = await base.createConnection({ charset: 'latin7' });
+    const con = await base.createConnection();
     await testJsonInsertFormat(con);
     await con.end();
   });

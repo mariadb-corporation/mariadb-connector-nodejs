@@ -10,14 +10,31 @@ const { isMaxscale } = require('../base');
 describe('connection option', () => {
   it('with undefined collation', function (done) {
     base
-      .createConnection({ charset: 'unknown' })
+      .createConnection({ collation: 'unknown' })
       .then(() => {
         done(new Error('must have thrown error!'));
       })
       .catch((err) => {
-        assert(err.message.includes('Unknown'));
+        assert(err.message.includes("Unknown collation 'unknown'"));
         done();
       });
+  });
+
+  it('charset option is ignored', async function () {
+    const warnings = [];
+    for (const charset of ['unknown', 'latin1', 'utf8', 'utf8mb4']) {
+      const conn = await base.createConnection({ charset, logger: { warning: (msg) => warnings.push(msg) } });
+      try {
+        const res = await conn.query('SELECT @@character_set_client AS cs');
+        assert.equal(res[0].cs, 'utf8mb4');
+      } finally {
+        await conn.end();
+      }
+    }
+    assert.deepEqual(warnings, [
+      "warning: option 'charset' is ignored ('unknown'): connector exchanges in utf8mb4 only.",
+      "warning: option 'charset' is ignored ('latin1'): connector exchanges in utf8mb4 only."
+    ]);
   });
 
   it('collation with no id', async function () {

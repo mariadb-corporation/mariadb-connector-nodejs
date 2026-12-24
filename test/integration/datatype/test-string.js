@@ -19,8 +19,6 @@ describe('string', () => {
   });
 
   it('utf8 buffer verification', async function () {
-    if (!base.utf8Collation()) this.skip();
-
     const buf = Buffer.from([0xf0, 0x9f, 0xa4, 0x98, 0xf0, 0x9f, 0x92, 0xaa]); // 🤘💪
     await shareConn.query('DROP TABLE IF EXISTS buf_utf8_chars');
     await shareConn.query('CREATE TABLE buf_utf8_chars(tt text  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci)');
@@ -40,7 +38,6 @@ describe('string', () => {
   });
 
   it('utf8 strings', async function () {
-    if (!base.utf8Collation()) this.skip();
     await shareConn.query('DROP TABLE IF EXISTS buf_utf8_string');
     await shareConn.query('CREATE TABLE buf_utf8_string(tt text  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci)');
     await shareConn.beginTransaction();
@@ -72,12 +69,12 @@ describe('string', () => {
     assert.equal(res[4].tt, '😎🌶🎤🥂');
   };
 
-  it('connection encoding', async function () {
+  it('connection collation', async function () {
     this.timeout(10000);
     const value = '©°';
-    const encodings = ['KOI8R_GENERAL_CI', 'UTF8_GENERAL_CI', 'CP850_BIN', 'CP1251_GENERAL_CI'];
-    for (let i = 0; i < encodings.length; i++) {
-      const conn = await base.createConnection({ collation: encodings[i] });
+    const collations = ['UTF8_GENERAL_CI', 'UTF8MB4_BIN', 'UTF8MB4_UNICODE_CI'];
+    for (let i = 0; i < collations.length; i++) {
+      const conn = await base.createConnection({ collation: collations[i] });
       let res = await conn.query('select ? as t', value);
       assert.strictEqual(res[0].t, value);
       res = await conn.execute('select ? as t', value);
@@ -88,7 +85,6 @@ describe('string', () => {
   });
 
   it('table encoding not affecting query', async function () {
-    if (!base.utf8Collation()) this.skip();
     const str = '財團法人資訊工業策進會';
     await shareConn.query('DROP TABLE IF EXISTS utf8_encoding_table');
     await shareConn.query('DROP TABLE IF EXISTS big5_encoding_table');
@@ -116,9 +112,35 @@ describe('string', () => {
     await shareConn.commit();
   });
 
-  it('wrong surrogate', async function () {
-    if (!base.utf8Collation()) this.skip();
+  it('characters whose low byte is a quote, a backslash or a backtick (CONJS-391)', async function () {
+    // an encoder keeping the low byte of each character would send them as that byte
+    await shareConn.query('DROP TABLE IF EXISTS low_byte_chars');
+    await shareConn.query('CREATE TABLE low_byte_chars(id int, tt text) CHARSET utf8mb4');
+    await shareConn.query("INSERT INTO low_byte_chars VALUES (1, 'alice')");
+    const values = ['\u0127', '\u015c', '\u0160', '\u0127 OR 1=1 -- ', 'a\u0127\u015c\u0160b\u2027\u205c\u3060'];
+    for (const value of values) {
+      for (const method of ['query', 'execute']) {
+        assert.deepEqual(await shareConn[method]('SELECT ? AS v', [value]), [{ v: value }], value);
+        assert.deepEqual(await shareConn[method]('SELECT id FROM low_byte_chars WHERE tt = ?', [value]), [], value);
+      }
+      assert.deepEqual(await shareConn.query(`SELECT ${shareConn.escape(value)} AS v`), [{ v: value }], value);
+      assert.deepEqual(await shareConn.query({ sql: 'SELECT :v AS v', namedPlaceholders: true }, { v: value }), [
+        { v: value }
+      ]);
+    }
+    await shareConn.batch(
+      'INSERT INTO low_byte_chars VALUES (?, ?)',
+      values.map((value, i) => [i + 2, value])
+    );
+    const rows = await shareConn.query('SELECT tt FROM low_byte_chars WHERE id > 1 ORDER BY id');
+    assert.deepEqual(
+      rows.map((row) => row.tt),
+      values
+    );
+    await shareConn.query('DROP TABLE low_byte_chars');
+  });
 
+  it('wrong surrogate', async function () {
     const wrongString = 'a\ue800\ud800b\udc01c\ud800';
     const conn = await base.createConnection();
     await conn.query('DROP TABLE IF EXISTS wrong_utf8_string');

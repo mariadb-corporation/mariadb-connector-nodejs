@@ -138,7 +138,6 @@ describe('ssl', function () {
   it('ensure connection use SSL ', async function () {
     if (isMaxscale()) this.skip();
     if (!sslEnable) this.skip();
-    if (!base.utf8Collation()) this.skip();
     const conn = await base.createConnection({
       user: 'sslTestUser',
       password: 'ytoKS@led5',
@@ -415,7 +414,6 @@ describe('ssl', function () {
     if (isMaxscale()) this.skip();
     if (!sslEnable) this.skip();
     if (!ca || !clientKey || !clientCert) this.skip();
-    if (!base.utf8Collation()) this.skip();
     const conn = await base.createConnection({
       user: 'X509testUser',
       password: 'éà@d684SQpl¨^',
@@ -435,7 +433,6 @@ describe('ssl', function () {
     if (isMaxscale()) this.skip();
     if (!sslEnable) this.skip();
     if (!ca || !clientKeystore) this.skip();
-    if (!base.utf8Collation()) this.skip();
 
     const ver = process.version.substring(1).split('.');
     //on node.js 17+ client keystore won't be supported until installing openssl 3.0

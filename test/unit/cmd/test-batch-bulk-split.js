@@ -7,7 +7,6 @@ const { assert } = require('chai');
 const EventEmitter = require('events');
 const BatchBulk = require('../../../lib/cmd/batch-bulk');
 const PacketOutputStream = require('../../../lib/io/packet-output-stream');
-const Collations = require('../../../lib/const/collations');
 const FieldType = require('../../../lib/const/field-type');
 
 // A COM_STMT_BULK_EXECUTE command has the type of each parameter in its header, then the rows.
@@ -22,7 +21,6 @@ describe('batch bulk command split when reaching max_allowed_packet', () => {
   // commands sent for those rows, without their 4 bytes header
   const send = (values) => {
     const opts = Object.assign(new EventEmitter(), {
-      collation: Collations.fromCharset('utf8mb4'),
       debug: false,
       maxAllowedPacket: MAX_ALLOWED_PACKET,
       logger: {}

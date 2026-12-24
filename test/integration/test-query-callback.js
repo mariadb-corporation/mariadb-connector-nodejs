@@ -364,7 +364,6 @@ describe('basic query callback', () => {
   });
 
   it('escape validation', function (done) {
-    if (!base.utf8Collation()) this.skip();
     const conn = base.createCallbackConnection();
     conn.connect((err) => {
       if (err) {
