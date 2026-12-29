@@ -594,6 +594,54 @@ describe.sequential('prepare and execute', () => {
     }
   });
 
+  test('execute with an invalid Date', async () => {
+    const good = new Date(2001, 1, 3, 4, 5, 6);
+    for (const timezone of ['local', 'Z']) {
+      const conn = await createConnection({ timezone });
+      try {
+        await conn.query('CREATE TEMPORARY TABLE execute_invalid_date (id int, d DATETIME NULL)');
+        const expectRejected = async (promise) => {
+          try {
+            await promise;
+          } catch (err) {
+            assert.equal(err.errno, 45043);
+            assert.equal(err.sqlState, 'HY000');
+            assert.equal(err.code, 'ER_BAD_PARAMETER_VALUE');
+            assert.isFalse(err.fatal);
+            assert.isTrue(err.message.includes('Parameter at position 2 is an invalid Date'), err.message);
+            return;
+          }
+          throw new Error('must have thrown error !');
+        };
+
+        const sql = 'INSERT INTO execute_invalid_date VALUES (?, ?)';
+        await expectRejected(conn.execute(sql, [1, new Date('wrong')]));
+        await expectRejected(
+          conn.execute(
+            { sql: 'INSERT INTO execute_invalid_date VALUES (:id, :d)', namedPlaceholders: true },
+            {
+              id: 2,
+              d: new Date(NaN)
+            }
+          )
+        );
+        const prepare = await conn.prepare(sql);
+        await expectRejected(prepare.execute([3, new Date(NaN)]));
+
+        // prepare and connection are still usable
+        await prepare.execute([4, good]);
+        await prepare.execute([5, null]);
+        prepare.close();
+        assert.deepEqual(await conn.query('SELECT * FROM execute_invalid_date ORDER BY id'), [
+          { id: 4, d: good },
+          { id: 5, d: null }
+        ]);
+      } finally {
+        await conn.end();
+      }
+    }
+  });
+
   test('prepare buffer overflow writeInt16', async ({ skip }) => {
     if (maxAllowedSize < 20 * 1024 * 1024) return skip();
     let val = Buffer.alloc(300);

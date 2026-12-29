@@ -1411,6 +1411,63 @@ describe.sequential(
       }
     };
 
+    test('batch with an invalid Date', async () => {
+      const good = new Date(2001, 1, 3, 4, 5, 6);
+      const invalid = new Date('wrong');
+      for (const bulk of [true, false]) {
+        for (const timezone of ['local', 'Z']) {
+          const conn = await createConnection({ bulk, timezone });
+          try {
+            await conn.query('CREATE TEMPORARY TABLE batch_invalid_date (id int, d DATETIME NULL)');
+            const expectRejected = async (sql, values) => {
+              // without bulk, rows are executed one by one: valid ones are only undone by the rollback
+              await conn.beginTransaction();
+              try {
+                await conn.batch(sql, values);
+              } catch (err) {
+                assert.equal(err.errno, 45043);
+                assert.equal(err.sqlState, 'HY000');
+                assert.equal(err.code, 'ER_BAD_PARAMETER_VALUE');
+                assert.isFalse(err.fatal);
+                assert.isTrue(err.message.includes('Parameter at position 2 is an invalid Date'), err.message);
+                return;
+              } finally {
+                await conn.rollback();
+              }
+              throw new Error('must have thrown error !');
+            };
+
+            const sql = 'INSERT INTO batch_invalid_date VALUES (?, ?)';
+            await expectRejected(sql, [
+              [1, invalid],
+              [2, good]
+            ]);
+            await expectRejected(sql, [
+              [1, good],
+              [2, null],
+              [3, invalid]
+            ]);
+            await expectRejected({ sql: 'INSERT INTO batch_invalid_date VALUES (:id, :d)', namedPlaceholders: true }, [
+              { id: 1, d: good },
+              { id: 2, d: invalid }
+            ]);
+
+            // connection is still usable
+            await conn.batch(sql, [
+              [4, good],
+              [5, null]
+            ]);
+            assert.deepEqual(await conn.query('SELECT * FROM batch_invalid_date ORDER BY id'), [
+              { id: 4, d: good },
+              { id: 5, d: null }
+            ]);
+          } finally {
+            await conn.end();
+          }
+        }
+      }
+    });
+
     test('pool batch stack trace', async ({ skip }) => {
       const conn = await createConnection({ trace: true });
       try {
